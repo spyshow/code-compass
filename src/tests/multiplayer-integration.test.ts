@@ -6,6 +6,8 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { GuestServer } from '../modules/multiplayer/guest-server.js';
+import { MultiplayerModule } from '../modules/multiplayer/index.js';
+import { ModuleRegistry } from '../modules/registry.js';
 import { RoomService } from '../modules/multiplayer/room-service.js';
 import { MultiplayerStorage } from '../modules/multiplayer/storage.js';
 import { WorkspaceReader } from '../modules/multiplayer/workspace-reader.js';
@@ -243,5 +245,81 @@ test('GuestServer isolates host routes (404), enforces auth/file security, and r
     await guestServer.stop();
     fs.rmSync(repoDir, { recursive: true, force: true });
     fs.rmSync(storeDir, { recursive: true, force: true });
+  }
+});
+
+test('ModuleRegistry exposes 28 tools and MultiplayerModule handles MCP tools and Host HTTP routes', async () => {
+  const registry = new ModuleRegistry();
+  const tools = registry.getAllTools();
+  assert.strictEqual(tools.length, 28);
+  for (const expected of [
+    'multiplayer_status',
+    'multiplayer_start',
+    'multiplayer_stop',
+    'multiplayer_get_messages',
+    'multiplayer_post_update'
+  ]) {
+    assert.ok(tools.some((t) => t.name === expected), `Missing MCP tool ${expected}`);
+  }
+
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-mp-mod-repo-'));
+  fs.writeFileSync(path.join(repoDir, 'app.ts'), 'export const x = 1;\n', 'utf-8');
+  const mod = new MultiplayerModule({
+    defaultGuestPort: 0,
+    agentBridgeDeps: {
+      isAgentAvailable: () => false,
+      isGeminiConfigured: () => false
+    }
+  });
+
+  try {
+    const startRes = await mod.handleToolCall('multiplayer_start', {
+      workspacePath: repoDir,
+      port: 0,
+      hostName: 'HostDev'
+    });
+    assert.strictEqual(startRes.isError, undefined);
+    const started = JSON.parse(startRes.content[0].text);
+    assert.strictEqual(started.active, true);
+    assert.ok(started.guestPort > 0);
+    assert.ok(started.editInviteUrl.includes('?token='));
+
+    const postRes = await mod.handleToolCall('multiplayer_post_update', {
+      message: 'Implemented auth guard',
+      agentStatus: 'idle'
+    });
+    assert.strictEqual(postRes.isError, undefined);
+
+    const msgRes = await mod.handleToolCall('multiplayer_get_messages', { limit: 10 });
+    const msgJson = JSON.parse(msgRes.content[0].text);
+    assert.strictEqual(msgJson.active, true);
+    assert.ok(msgJson.messages.some((m: any) => m.content === 'Implemented auth guard'));
+
+    // Verify Host HTTP /api/multiplayer/status route
+    let statusCode = 0;
+    let rawBody = '';
+    const fakeReq: any = { method: 'GET', on: () => {} };
+    const fakeRes: any = {
+      writeHead(code: number) {
+        statusCode = code;
+      },
+      end(body: string) {
+        rawBody = body;
+      }
+    };
+    const handled = await mod.handleHttpRequest(
+      new URL('http://127.0.0.1:4321/api/multiplayer/status'),
+      fakeReq,
+      fakeRes
+    );
+    assert.strictEqual(handled, true);
+    assert.strictEqual(statusCode, 200);
+    assert.strictEqual(JSON.parse(rawBody).active, true);
+
+    const stopRes = await mod.handleToolCall('multiplayer_stop', {});
+    assert.strictEqual(JSON.parse(stopRes.content[0].text).stopped, true);
+  } finally {
+    await mod.stopSession();
+    fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });

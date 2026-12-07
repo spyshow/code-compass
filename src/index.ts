@@ -7,6 +7,8 @@ export * from './modules/prompts/storage.js';
 export * from './modules/prompts/interpolator.js';
 export * from './modules/prompts/clipboard.js';
 export * from './modules/prompts/index.js';
+export * from './modules/multiplayer/types.js';
+export * from './modules/multiplayer/index.js';
 export * from './mcp-server.js';
 export * from './web/server.js';
 export * from './installer.js';

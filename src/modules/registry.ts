@@ -1,15 +1,20 @@
 import { PluginModule, MCPToolDefinition, MCPToolResult } from '../types.js';
 import { PromptsModule } from './prompts/index.js';
 import { RoadmapModule } from './roadmap/index.js';
+import { RoadmapStorage } from './roadmap/storage.js';
 import { IdeationModule } from './ideation/index.js';
+import { IdeationStorage } from './ideation/storage.js';
 import { AgencyModule } from './agency/index.js';
+import { MultiplayerModule } from './multiplayer/index.js';
+import type { CompassContextPayload } from './multiplayer/types.js';
 
 export class ModuleRegistry {
   private modules: Map<string, PluginModule> = new Map();
 
   constructor() {
     // Register Function 1: Prompts Library
-    this.register(new PromptsModule());
+    const promptsModule = new PromptsModule();
+    this.register(promptsModule);
 
     // Register Function 2: AI-Assisted Roadmap & Competitor Planner
     this.register(new RoadmapModule());
@@ -19,6 +24,82 @@ export class ModuleRegistry {
 
     // Register Function 4: Agency Agents Integration
     this.register(new AgencyModule());
+
+    // Register Function 5: Multiplayer Coding
+    const roadmapStorage = new RoadmapStorage();
+    const ideationStorage = new IdeationStorage(roadmapStorage);
+    this.register(
+      new MultiplayerModule({
+        getCompassContext: async (wsPath: string): Promise<CompassContextPayload> => {
+          const [allPrompts, roadmap, ideation] = await Promise.all([
+            promptsModule.getService().listPrompts(),
+            roadmapStorage.getRoadmap(wsPath),
+            ideationStorage.getReport(wsPath)
+          ]);
+
+          const prompts = allPrompts.slice(0, 60).map((p) => ({
+            id: p.id,
+            title: p.title,
+            category: p.category || 'General',
+            description: p.description || '',
+            template: p.template
+          }));
+
+          const roadmapFeatures = (roadmap?.features || []).slice(0, 60).map((f) => ({
+            id: f.id,
+            title: f.title,
+            priority: f.priority,
+            status: f.status,
+            description: f.description || ''
+          }));
+
+          const ideationFindings: CompassContextPayload['ideationFindings'] = [];
+          if (ideation) {
+            for (const item of ideation.codeImprovements || []) {
+              ideationFindings.push({
+                id: item.id,
+                pillar: 'features',
+                title: item.title,
+                description: item.description
+              });
+            }
+            for (const item of ideation.performanceOptimizations || []) {
+              ideationFindings.push({
+                id: item.id,
+                pillar: 'performance',
+                title: item.title,
+                severity: item.impact,
+                description: item.description
+              });
+            }
+            for (const item of ideation.securityVulnerabilities || []) {
+              ideationFindings.push({
+                id: item.id,
+                pillar: 'security',
+                title: item.title,
+                severity: item.severity,
+                description: item.description
+              });
+            }
+            for (const item of ideation.codeQualityIssues || []) {
+              ideationFindings.push({
+                id: item.id,
+                pillar: 'quality',
+                title: item.title,
+                severity: item.severity,
+                description: item.description
+              });
+            }
+          }
+
+          return {
+            prompts,
+            roadmapFeatures,
+            ideationFindings: ideationFindings.slice(0, 80)
+          };
+        }
+      })
+    );
   }
 
   public register(module: PluginModule): void {

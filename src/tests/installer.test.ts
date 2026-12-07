@@ -218,5 +218,5 @@ test('scripts/mcp-server.mjs responds to MCP initialize and tools/list over stdi
   assert.strictEqual(initRes.id, 1);
   assert.strictEqual(initRes.result.serverInfo.name, 'antigravity-toolkit');
   assert.strictEqual(listRes.id, 2);
-  assert.strictEqual(listRes.result.tools.length, 23);
+  assert.strictEqual(listRes.result.tools.length, 28);
 });
