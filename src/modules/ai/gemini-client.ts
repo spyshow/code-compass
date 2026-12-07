@@ -8,9 +8,14 @@ export class AINotConfiguredError extends Error {
 }
 
 /**
- * Minimal Gemini REST client that requests strict JSON output.
+ * Shared internal Gemini REST call returning raw text for the requested MIME type.
  */
-export async function generateJson<T = any>(systemInstruction: string, userPrompt: string, timeoutMs = 240000): Promise<T> {
+async function callGeminiRaw(
+  systemInstruction: string,
+  userPrompt: string,
+  responseMimeType: 'application/json' | 'text/plain',
+  timeoutMs: number
+): Promise<string> {
   const { geminiApiKey, model } = loadAISettings();
   if (!geminiApiKey) throw new AINotConfiguredError();
 
@@ -29,7 +34,7 @@ export async function generateJson<T = any>(systemInstruction: string, userPromp
         systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig: {
-          responseMimeType: 'application/json',
+          responseMimeType,
           temperature: 0.4
         }
       }),
@@ -50,13 +55,28 @@ export async function generateJson<T = any>(systemInstruction: string, userPromp
       const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || 'empty response';
       throw new Error(`Gemini returned no content (${reason}).`);
     }
-    return parseJsonLoose<T>(text);
+    return text;
   } catch (err: any) {
     if (err?.name === 'AbortError') throw new Error(`Gemini request timed out after ${Math.round(timeoutMs / 1000)}s.`);
     throw err;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Minimal Gemini REST client that requests strict JSON output.
+ */
+export async function generateJson<T = any>(systemInstruction: string, userPrompt: string, timeoutMs = 240000): Promise<T> {
+  const text = await callGeminiRaw(systemInstruction, userPrompt, 'application/json', timeoutMs);
+  return parseJsonLoose<T>(text);
+}
+
+/**
+ * Minimal Gemini REST client that requests plain text output.
+ */
+export async function generateText(systemInstruction: string, userPrompt: string, timeoutMs = 120000): Promise<string> {
+  return callGeminiRaw(systemInstruction, userPrompt, 'text/plain', timeoutMs);
 }
 
 export function parseJsonLoose<T = any>(text: string): T {
