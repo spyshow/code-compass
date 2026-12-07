@@ -14,9 +14,9 @@
   <a href="./package.json"><img src="https://img.shields.io/badge/Version-1.4.0-0ea5e9?style=flat-square" alt="Version"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-18%2B-green?style=flat-square" alt="Node.js"></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178c6?style=flat-square" alt="TypeScript"></a>
-  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-23%20Tools-8b5cf6?style=flat-square" alt="MCP Protocol"></a>
+  <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-28%20Tools-8b5cf6?style=flat-square" alt="MCP Protocol"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-orange?style=flat-square" alt="License"></a>
-  <a href="#-development--testing"><img src="https://img.shields.io/badge/Tests-36%2F36%20Passing-brightgreen?style=flat-square" alt="Tests"></a>
+  <a href="#-development--testing"><img src="https://img.shields.io/badge/Tests-63%2F63%20Passing-brightgreen?style=flat-square" alt="Tests"></a>
 </p>
 
 <p align="center">
@@ -39,7 +39,8 @@
   - [2. AI Strategic Roadmap & Competitor Planner](#2-️-ai-strategic-roadmap--competitor-planner)
   - [3. Codebase Ideation, Performance & Security Audits](#3--codebase-ideation-performance--security-audits)
   - [4. Agency Agents Integration & Multi-Agent Handoff](#4--agency-agents-integration--multi-agent-handoff)
-  - [5. Multi-Project Workspace Switcher](#5--multi-project-workspace-switcher)
+  - [5. Multiplayer Coding (Live Collaborative Sessions)](#5--multiplayer-coding-live-collaborative-sessions)
+  - [6. Multi-Project Workspace Switcher](#6--multi-project-workspace-switcher)
 - [Installation](#-installation)
   - [Prerequisites](#prerequisites)
   - [Option A: Install as a Google Antigravity Plugin (Recommended)](#option-a-install-as-a-google-antigravity-plugin-recommended)
@@ -52,7 +53,7 @@
   - [Local Storage Layout](#local-storage-layout)
 - [Usage Guide](#-usage-guide)
   - [Method 1: Antigravity Sidecar Aux Pane](#method-1-antigravity-sidecar-aux-pane)
-  - [Method 2: Autonomous AI Agent Execution (23 MCP Tools)](#method-2-autonomous-ai-agent-execution-23-mcp-tools)
+    - [Method 2: Autonomous AI Agent Execution (28 MCP Tools)](#method-2-autonomous-ai-agent-execution-28-mcp-tools)
   - [Method 3: Standalone Local Web Dashboard](#method-3-standalone-local-web-dashboard)
   - [Method 4: Command-Line Interface (CLI)](#method-4-command-line-interface-cli)
 - [Architecture & Directory Structure](#-architecture--directory-structure)
@@ -68,7 +69,7 @@
 
 Antigravity Tools brings four engineering productivity workflows into a single **local-first** TypeScript/Node.js plugin with zero third-party runtime dependencies:
 
-- **Four Surfaces, One Core**: Use the interactive **Antigravity Sidecar Aux Pane**, call any of **23 MCP tools** from your AI agent, run the **Standalone Web Dashboard** (`http://localhost:4321`), or automate via the **CLI**.
+- **Four Surfaces, One Core**: Use the interactive **Antigravity Sidecar Aux Pane**, call any of **28 MCP tools** from your AI agent, run the **Standalone Web Dashboard** (`http://localhost:4321`), or automate via the **CLI**.
 - **Zero Runtime Dependencies**: Built exclusively on Node.js (`18+`) and TypeScript (`5.7+`) — works across **Windows**, **macOS**, and **Linux** without external package bloat.
 - **Read-Only Project Scanning & Workspace Isolation**: Per-project discovery, competitor insights, roadmaps, and ideation reports are saved inside `~/.gemini/antigravity-toolkit/workspaces/<slug>_<hash>/`. Scanning a repository never creates or modifies files inside that repo unless you explicitly click **Export** (`ROADMAP.md` / `IDEATION.md`) or run **Agency Integration**.
 - **Silent Background Workers**: Codebase scans run inside isolated Node.js `worker_threads` ([`src/modules/ai/scan-worker.ts`](./src/modules/ai/scan-worker.ts)), keeping the sidecar HTTP server responsive without spawning extra visible conversations in your Antigravity sidebar.
@@ -134,7 +135,16 @@ Native TypeScript bridge for the 280+ specialist skills from [Agency Agents](htt
   - Injects 5 curated Agency workflow prompts into your Prompt Library.
 - **Searchable Specialist Directory**: Search all detected specialists by slug or description, copy agent identifiers (**📋 Copy ID**), copy pre-formatted `[CALL_AGENT]` handoff blocks (**✨ Call Agent**), or launch Quick Prompt shortcuts (**🚀 New Project**, **✨ Add Feature**, **🔬 Research**, **🛡️ Reality Check**).
 
-### 5. 📁 Multi-Project Workspace Switcher
+### 5. 👥 Multiplayer Coding (Live Collaborative Sessions)
+Freebuff-style real-time collaborative AI coding sessions running directly from your machine with zero cloud account or runtime dependencies:
+- **Isolated Ephemeral Guest Server + RFC 6455 WebSockets**: Spawns a dedicated guest HTTP/WebSocket server (default port `4322`) exposing only `/join`, `/room/*`, and `/room/ws` so Host-only endpoints remain unreachable to guests and tunnels.
+- **Can-Edit & Can-View Invite Links**: Generates separate 32-byte invite tokens for `editor` and `viewer` roles, optional passcode protection, role switching, instant kick (`4003`), and non-disruptive token rotation.
+- **Host Approval Safety Gate (ON by default)**: Queues guest AI prompts for one-click Host **Approve & Send** or **Reject**, or toggle direct steering for trusted teammates.
+- **3-Tier AI Bridge**: Dispatches approved prompts to your active Antigravity conversation (`agentapi` + incremental `transcript.jsonl` tailing), Gemini REST API fallback, or connected MCP clients.
+- **Live Git Diffs & Safe Read-Only File Viewer**: Streams workspace diffs in real time and lets teammates browse repo files read-only (hard-blocking `.env*`, keys, `.git/`, and `node_modules/`) plus attach Code Compass Prompts/Roadmap/Ideation cards.
+- **LAN & Free Internet Tunnel Sharing**: Works out of the box on LAN/Tailscale, or start a free **Cloudflare Quick Tunnel** (`cloudflared`) or custom tunnel URL directly from the UI.
+
+### 6. 📁 Multi-Project Workspace Switcher
 - Displays the active project name and path in the persistent **📁 Project** header bar.
 - **Sync**: Queries Antigravity conversation metadata via `/preload.js` and `/api/workspace` to snap to the active conversation's repository.
 - **Change**: Point Antigravity Tools to any folder path on disk; Roadmap, Ideation, and Agency views refresh immediately using isolated workspace storage.
@@ -324,9 +334,9 @@ Open **Plugins → Antigravity Tools** in the right-hand Auxiliary Pane:
 
 ---
 
-### Method 2: Autonomous AI Agent Execution (23 MCP Tools)
+### Method 2: Autonomous AI Agent Execution (28 MCP Tools)
 
-Antigravity Tools registers **23 MCP tools** via `mcp_config.json`:
+Antigravity Tools registers **28 MCP tools** via `mcp_config.json`:
 
 | Module | Tool Name | Description |
 | :--- | :--- | :--- |
@@ -353,6 +363,11 @@ Antigravity Tools registers **23 MCP tools** via `mcp_config.json`:
 | **Agency (3)** | `agency_integrate` | Generate `docs/agency-registry.md`, pipeline workflow, rules, readme, and prompts. |
 | | `agency_list_agents` | List all installed `agency-*` specialist skills with paths and descriptions. |
 | | `agency_status` | Inspect Agency integration status, generated files, and agent count. |
+| **Multiplayer (5)** | `multiplayer_status` | Inspect active room state, participants, pending approvals, and invite/tunnel URLs. |
+| | `multiplayer_start` | Start an isolated Guest HTTP/WebSocket multiplayer coding room for the workspace. |
+| | `multiplayer_stop` | Stop the active multiplayer room, close the Guest server, and kill any tunnel. |
+| | `multiplayer_get_messages` | Read recent room messages and pending guest prompts awaiting approval. |
+| | `multiplayer_post_update` | Broadcast an AI agent response or status update into the active room. |
 
 **Example Prompts to Give Your Antigravity Agent:**
 - *"Inspect this repository and save a code-aware roadmap via `roadmap_save_generated`."*
@@ -447,6 +462,7 @@ code-compass/
     │   ├── roadmap/                # Module 2: Discovery, competitors, MoSCoW planner
     │   ├── ideation/               # Module 3: 4-pillar scanner, health scores, bridge
     │   ├── agency/                 # Module 4: Agency Agents detector & generator
+    │   ├── multiplayer/            # Module 5: GuestServer, RFC 6455 WS, RBAC, 3-tier AI bridge
     │   └── ai/                     # Worker threads runner, Gemini client, context builder
     ├── web/
     │   ├── server.ts               # HTTP server, /api/* dispatcher, /preload.js & clipboard bridge
