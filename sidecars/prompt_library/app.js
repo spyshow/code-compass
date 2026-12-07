@@ -100,6 +100,7 @@ function reloadActiveTab() {
   const tabRoadmap = document.getElementById('tab-btn-roadmap');
   const tabIdeation = document.getElementById('tab-btn-ideation');
   const tabAgency = document.getElementById('tab-btn-agency');
+  const tabMultiplayer = document.getElementById('tab-btn-multiplayer');
 
   if (tabRoadmap && tabRoadmap.classList.contains('active') && typeof loadRoadmapData === 'function') {
     loadRoadmapData();
@@ -107,6 +108,8 @@ function reloadActiveTab() {
     loadIdeationData();
   } else if (tabAgency && tabAgency.classList.contains('active') && typeof loadAgencyData === 'function') {
     loadAgencyData();
+  } else if (tabMultiplayer && tabMultiplayer.classList.contains('active') && typeof loadMultiplayerStatus === 'function') {
+    loadMultiplayerStatus();
   }
 }
 
@@ -790,10 +793,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const tabRoadmap = document.getElementById('tab-btn-roadmap');
   const tabIdeation = document.getElementById('tab-btn-ideation');
   const tabAgency = document.getElementById('tab-btn-agency');
+  const tabMultiplayer = document.getElementById('tab-btn-multiplayer');
   const viewPrompts = document.getElementById('view-prompts');
   const viewRoadmap = document.getElementById('view-roadmap');
   const viewIdeation = document.getElementById('view-ideation');
   const viewAgency = document.getElementById('view-agency');
+  const viewMultiplayer = document.getElementById('view-multiplayer');
   const promptHeaderActions = document.getElementById('prompt-header-actions');
 
   function switchTab(target) {
@@ -801,11 +806,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     tabRoadmap.classList.toggle('active', target === 'roadmap');
     tabIdeation.classList.toggle('active', target === 'ideation');
     if (tabAgency) tabAgency.classList.toggle('active', target === 'agency');
+    if (tabMultiplayer) tabMultiplayer.classList.toggle('active', target === 'multiplayer');
 
     viewPrompts.classList.toggle('hidden', target !== 'prompts');
     viewRoadmap.classList.toggle('hidden', target !== 'roadmap');
     viewIdeation.classList.toggle('hidden', target !== 'ideation');
     if (viewAgency) viewAgency.classList.toggle('hidden', target !== 'agency');
+    if (viewMultiplayer) viewMultiplayer.classList.toggle('hidden', target !== 'multiplayer');
 
     promptHeaderActions.classList.toggle('hidden', target !== 'prompts');
 
@@ -815,6 +822,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       loadIdeationData();
     } else if (target === 'agency') {
       loadAgencyData();
+    } else if (target === 'multiplayer') {
+      loadMultiplayerStatus();
     }
   }
 
@@ -822,6 +831,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   tabRoadmap.addEventListener('click', () => switchTab('roadmap'));
   tabIdeation.addEventListener('click', () => switchTab('ideation'));
   if (tabAgency) tabAgency.addEventListener('click', () => switchTab('agency'));
+  if (tabMultiplayer) tabMultiplayer.addEventListener('click', () => switchTab('multiplayer'));
 
   // ==========================================================================
   // ROADMAP LOGIC & EVENT HANDLERS
@@ -1946,4 +1956,540 @@ Inspect the referenced files, implement the recommended solution adhering to pro
       }
     });
   });
+
+  // ==========================================================================
+  // MULTIPLAYER CODING (HOST CONSOLE) LOGIC & LIVE WEBSOCKET
+  // ==========================================================================
+  const btnMpToggleRoom = document.getElementById('btn-mp-toggle-room');
+  const mpStatusPill = document.getElementById('mp-status-pill');
+  const mpAgentBadge = document.getElementById('mp-agent-badge');
+  const mpDiffBadge = document.getElementById('mp-diff-badge');
+  const mpWsPath = document.getElementById('mp-ws-path');
+  const mpSetupCard = document.getElementById('mp-setup-card');
+  const mpActivePanel = document.getElementById('mp-active-panel');
+  const mpHostNameInput = document.getElementById('mp-host-name');
+  const mpPasscodeInput = document.getElementById('mp-passcode-input');
+  const mpInitApproval = document.getElementById('mp-init-approval');
+
+  const mpPortLabel = document.getElementById('mp-port-label');
+  const btnMpCopyEdit = document.getElementById('btn-mp-copy-edit');
+  const btnMpCopyView = document.getElementById('btn-mp-copy-view');
+  const btnMpRotate = document.getElementById('btn-mp-rotate');
+  const mpLanPreview = document.getElementById('mp-lan-preview');
+  const btnMpTunnelStart = document.getElementById('btn-mp-tunnel-start');
+  const btnMpTunnelStop = document.getElementById('btn-mp-tunnel-stop');
+  const mpCustomTunnelInput = document.getElementById('mp-custom-tunnel-input');
+  const btnMpTunnelCustom = document.getElementById('btn-mp-tunnel-custom');
+  const mpTunnelStatus = document.getElementById('mp-tunnel-status');
+
+  const mpParticipantsCount = document.getElementById('mp-participants-count');
+  const mpToggleApproval = document.getElementById('mp-toggle-approval');
+  const mpToggleViewerChat = document.getElementById('mp-toggle-viewer-chat');
+  const mpParticipantsList = document.getElementById('mp-participants-list');
+
+  const mpPendingSection = document.getElementById('mp-pending-section');
+  const mpPendingCount = document.getElementById('mp-pending-count');
+  const mpPendingList = document.getElementById('mp-pending-list');
+
+  const mpWsState = document.getElementById('mp-ws-state');
+  const mpMessagesFeed = document.getElementById('mp-messages-feed');
+  const mpModeChat = document.getElementById('mp-mode-chat');
+  const mpModePrompt = document.getElementById('mp-mode-prompt');
+  const mpComposerInput = document.getElementById('mp-composer-input');
+  const btnMpSend = document.getElementById('btn-mp-send');
+
+  let mpHostState = null;
+  let mpHostWs = null;
+  let mpHostWsToken = '';
+  let mpComposerMode = 'chat';
+
+  function closeHostMpSocket() {
+    if (mpHostWs) {
+      try {
+        mpHostWs.onclose = null;
+        mpHostWs.onerror = null;
+        mpHostWs.onmessage = null;
+        mpHostWs.close();
+      } catch {}
+      mpHostWs = null;
+      mpHostWsToken = '';
+    }
+  }
+
+  function connectHostMpSocket(guestWsUrl, token) {
+    if (!guestWsUrl || !token) return;
+    if (mpHostWs && mpHostWsToken === token && mpHostWs.readyState <= 1) return;
+    closeHostMpSocket();
+
+    mpHostWsToken = token;
+    if (mpWsState) mpWsState.textContent = 'Connecting...';
+    try {
+      const ws = new WebSocket(guestWsUrl);
+      mpHostWs = ws;
+
+      ws.onopen = () => {
+        if (mpWsState) mpWsState.textContent = 'Live WS';
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          applyHostWsEvent(msg);
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        if (mpWsState) mpWsState.textContent = 'Disconnected';
+        mpHostWs = null;
+      };
+    } catch {
+      if (mpWsState) mpWsState.textContent = 'Poll fallback';
+    }
+  }
+
+  function applyHostWsEvent(ev) {
+    if (!mpHostState || !mpHostState.snapshot || !ev || !ev.type) return;
+    const snap = mpHostState.snapshot;
+    const p = ev.payload || {};
+
+    switch (ev.type) {
+      case 'room:snapshot':
+        mpHostState.snapshot = p;
+        renderMultiplayerView();
+        break;
+      case 'presence:update':
+        snap.participants = p.participants || [];
+        renderMpParticipants();
+        break;
+      case 'message:new':
+      case 'agent:output':
+        if (p.message) {
+          if (!snap.messages.some(m => m.id === p.message.id)) {
+            snap.messages.push(p.message);
+          }
+          renderMpMessages();
+        }
+        break;
+      case 'prompt:queued':
+        if (p.pending) {
+          if (!snap.pendingPrompts.some(x => x.id === p.pending.id)) {
+            snap.pendingPrompts.push(p.pending);
+          }
+          renderMpPendingPrompts();
+        }
+        break;
+      case 'prompt:resolved':
+        if (p.promptId) {
+          snap.pendingPrompts = snap.pendingPrompts.filter(x => x.id !== p.promptId);
+          renderMpPendingPrompts();
+        }
+        break;
+      case 'agent:status':
+        snap.agentStatus = p.status || 'idle';
+        snap.agentMode = p.mode || snap.agentMode;
+        renderMpHeaderBadges();
+        break;
+      case 'workspace:diff_updated':
+        snap.diffSummary = p;
+        renderMpHeaderBadges();
+        break;
+      case 'role:changed':
+        if (p.participantId && p.role) {
+          snap.participants = snap.participants.map(u =>
+            u.id === p.participantId ? { ...u, role: p.role } : u
+          );
+          renderMpParticipants();
+        }
+        break;
+      case 'room:closed':
+        closeHostMpSocket();
+        loadMultiplayerStatus();
+        break;
+    }
+  }
+
+  async function loadMultiplayerStatus() {
+    try {
+      const res = await api('/api/multiplayer/status');
+      if (res) {
+        mpHostState = res;
+        renderMultiplayerView();
+        if (res.active && res.guestWsUrl && res.hostSessionToken) {
+          connectHostMpSocket(res.guestWsUrl, res.hostSessionToken);
+        } else {
+          closeHostMpSocket();
+        }
+      }
+    } catch {}
+  }
+
+  function renderMpHeaderBadges() {
+    if (!mpHostState) return;
+    const active = Boolean(mpHostState.active);
+    const snap = mpHostState.snapshot || {};
+
+    if (mpStatusPill) {
+      mpStatusPill.textContent = active ? '● Live' : 'Inactive';
+      mpStatusPill.className = `mp-pill ${active ? 'mp-pill-live' : 'mp-pill-off'}`;
+    }
+    if (mpAgentBadge) {
+      const mode = snap.agentMode || 'mcp';
+      const status = snap.agentStatus === 'thinking' ? ' (thinking...)' : '';
+      mpAgentBadge.textContent = active ? `AI: ${mode}${status}` : 'Mode: --';
+    }
+    if (mpDiffBadge) {
+      const count = snap.diffSummary?.files?.length ?? 0;
+      mpDiffBadge.textContent = `${count} diff${count === 1 ? '' : 's'}`;
+    }
+    if (mpWsPath) {
+      mpWsPath.textContent = snap.workspacePath || currentWorkspace || '--';
+    }
+    if (btnMpToggleRoom) {
+      btnMpToggleRoom.textContent = active ? '⏹ Stop Room' : '▶ Start Multiplayer Room';
+      btnMpToggleRoom.className = active ? 'btn btn-secondary btn-generate-main' : 'btn btn-primary btn-generate-main';
+    }
+  }
+
+  function renderMpParticipants() {
+    if (!mpParticipantsList || !mpHostState?.snapshot) return;
+    const participants = mpHostState.snapshot.participants || [];
+    const onlineCount = participants.filter(p => p.connected).length;
+    if (mpParticipantsCount) {
+      mpParticipantsCount.textContent = `${onlineCount}/${participants.length} online`;
+    }
+
+    mpParticipantsList.innerHTML = participants.map(p => {
+      const dotClass = p.connected ? 'mp-dot-online' : 'mp-dot-offline';
+      const roleTag = p.role === 'host' ? 'Host' : p.role === 'editor' ? 'Can edit' : 'Can view';
+      const nextRole = p.role === 'editor' ? 'viewer' : 'editor';
+      const toggleLabel = p.role === 'editor' ? 'Set View' : 'Set Edit';
+      const controls = p.role === 'host'
+        ? '<span class="mp-pill">Host</span>'
+        : `
+          <button class="btn btn-xs btn-secondary btn-mp-role" data-pid="${escapeHtml(p.id)}" data-role="${nextRole}">${toggleLabel}</button>
+          <button class="btn btn-xs btn-secondary btn-mp-kick" data-pid="${escapeHtml(p.id)}" title="Remove participant">Kick</button>
+        `;
+      return `
+        <div class="mp-participant-row">
+          <div class="mp-participant-info">
+            <span class="${dotClass}"></span>
+            <strong>${escapeHtml(p.displayName)}</strong>
+            <span class="mp-pill">${escapeHtml(roleTag)}</span>
+            ${p.typing ? '<span class="mp-muted-mono">typing...</span>' : ''}
+          </div>
+          <div class="mp-participant-actions">${controls}</div>
+        </div>
+      `;
+    }).join('');
+
+    mpParticipantsList.querySelectorAll('.btn-mp-role').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.getAttribute('data-pid');
+        const role = btn.getAttribute('data-role');
+        await api(`/api/multiplayer/participants/${encodeURIComponent(pid)}/role`, {
+          method: 'POST',
+          body: JSON.stringify({ role })
+        });
+      });
+    });
+
+    mpParticipantsList.querySelectorAll('.btn-mp-kick').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const pid = btn.getAttribute('data-pid');
+        await api(`/api/multiplayer/participants/${encodeURIComponent(pid)}/kick`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        });
+      });
+    });
+  }
+
+  function renderMpPendingPrompts() {
+    if (!mpPendingSection || !mpPendingList || !mpHostState?.snapshot) return;
+    const pending = mpHostState.snapshot.pendingPrompts || [];
+    mpPendingSection.classList.toggle('hidden', pending.length === 0);
+    if (mpPendingCount) mpPendingCount.textContent = String(pending.length);
+
+    mpPendingList.innerHTML = pending.map(item => `
+      <div class="mp-pending-item">
+        <div class="mp-pending-meta">🤖 Prompt from <strong>${escapeHtml(item.authorName)}</strong></div>
+        <div class="mp-pending-text">${escapeHtml(item.prompt)}</div>
+        <div class="mp-btn-row" style="margin-bottom:0;">
+          <button class="btn btn-xs btn-primary btn-mp-approve" data-id="${escapeHtml(item.id)}">✅ Approve &amp; Send</button>
+          <button class="btn btn-xs btn-secondary btn-mp-reject" data-id="${escapeHtml(item.id)}">❌ Reject</button>
+        </div>
+      </div>
+    `).join('');
+
+    mpPendingList.querySelectorAll('.btn-mp-approve').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-id');
+        await api(`/api/multiplayer/prompts/${encodeURIComponent(id)}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        });
+      });
+    });
+
+    mpPendingList.querySelectorAll('.btn-mp-reject').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-id');
+        await api(`/api/multiplayer/prompts/${encodeURIComponent(id)}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({})
+        });
+      });
+    });
+  }
+
+  function renderMpMessages() {
+    if (!mpMessagesFeed || !mpHostState?.snapshot) return;
+    const msgs = mpHostState.snapshot.messages || [];
+    if (msgs.length === 0) {
+      mpMessagesFeed.innerHTML = '<div class="mp-muted-mono">No messages yet. Share an invite link to start collaborating.</div>';
+      return;
+    }
+
+    mpMessagesFeed.innerHTML = msgs.map(m => {
+      const time = m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const kindClass = `mp-msg-${m.kind || 'chat'}`;
+      const attHtml = Array.isArray(m.attachments) && m.attachments.length > 0
+        ? `<div class="mp-muted-mono" style="margin-top:4px;">📎 ${m.attachments.map(a => escapeHtml(`${a.source}: ${a.title}`)).join(' • ')}</div>`
+        : '';
+      return `
+        <div class="mp-msg ${kindClass}">
+          <div class="mp-msg-header">
+            <span><strong>${escapeHtml(m.authorName)}</strong> (${escapeHtml(m.kind)})</span>
+            <span>${escapeHtml(time)}</span>
+          </div>
+          <div class="mp-msg-body">${escapeHtml(m.content)}${attHtml}</div>
+        </div>
+      `;
+    }).join('');
+    mpMessagesFeed.scrollTop = mpMessagesFeed.scrollHeight;
+  }
+
+  function renderMultiplayerView() {
+    if (!mpHostState) return;
+    renderMpHeaderBadges();
+
+    const active = Boolean(mpHostState.active);
+    if (mpSetupCard) mpSetupCard.classList.toggle('hidden', active);
+    if (mpActivePanel) mpActivePanel.classList.toggle('hidden', !active);
+
+    if (!active) return;
+
+    const snap = mpHostState.snapshot || {};
+    const tunnel = snap.tunnel || {};
+
+    if (mpPortLabel) {
+      mpPortLabel.textContent = `Guest Port: ${mpHostState.guestPort ?? '--'}`;
+    }
+    if (mpLanPreview) {
+      const lanLink = mpHostState.lanEditUrl || mpHostState.editInviteUrl || '--';
+      mpLanPreview.textContent = `LAN Edit Link: ${lanLink}`;
+    }
+    if (mpToggleApproval) {
+      mpToggleApproval.checked = snap.settings?.requireHostApproval !== false;
+    }
+    if (mpToggleViewerChat) {
+      mpToggleViewerChat.checked = Boolean(snap.settings?.allowViewerChat);
+    }
+
+    const tunnelActive = tunnel.status === 'active' && Boolean(tunnel.publicUrl);
+    if (btnMpTunnelStart) btnMpTunnelStart.classList.toggle('hidden', tunnelActive);
+    if (btnMpTunnelStop) btnMpTunnelStop.classList.toggle('hidden', !tunnelActive);
+    if (mpTunnelStatus) {
+      if (tunnelActive) {
+        mpTunnelStatus.textContent = `Public Tunnel (${tunnel.mode}): ${tunnel.publicUrl}`;
+      } else if (tunnel.status === 'error') {
+        mpTunnelStatus.textContent = `Tunnel error: ${tunnel.error || 'Failed to start tunnel'}`;
+      } else {
+        mpTunnelStatus.textContent = 'Tunnel: Stopped (LAN/localhost ready)';
+      }
+    }
+
+    renderMpParticipants();
+    renderMpPendingPrompts();
+    renderMpMessages();
+  }
+
+  if (btnMpToggleRoom) {
+    btnMpToggleRoom.addEventListener('click', async () => {
+      if (mpHostState && mpHostState.active) {
+        await api('/api/multiplayer/stop', { method: 'POST', body: JSON.stringify({}) });
+        closeHostMpSocket();
+        showToast('Multiplayer room stopped.', 'info');
+        await loadMultiplayerStatus();
+      } else {
+        btnMpToggleRoom.disabled = true;
+        try {
+          const convId = window.sidecar && window.sidecar.conversationId ? window.sidecar.conversationId : undefined;
+          const res = await api('/api/multiplayer/start', {
+            method: 'POST',
+            body: JSON.stringify({
+              workspacePath: currentWorkspace,
+              conversationId: convId,
+              hostName: mpHostNameInput ? mpHostNameInput.value.trim() || 'Host' : 'Host',
+              passcode: mpPasscodeInput ? mpPasscodeInput.value : undefined,
+              requireHostApproval: mpInitApproval ? mpInitApproval.checked : true
+            })
+          });
+          if (res && res.active) {
+            showToast(`👥 Room live on port ${res.guestPort}!`, 'success');
+            await loadMultiplayerStatus();
+          } else {
+            showToast((res && res.error) || 'Failed to start room', 'error');
+          }
+        } finally {
+          btnMpToggleRoom.disabled = false;
+        }
+      }
+    });
+  }
+
+  if (btnMpCopyEdit) {
+    btnMpCopyEdit.addEventListener('click', async () => {
+      if (!mpHostState) return;
+      const url = mpHostState.publicEditUrl || mpHostState.lanEditUrl || mpHostState.editInviteUrl;
+      if (!url) return showToast('No active edit invite URL', 'error');
+      const ok = await copyTextToClipboard(url);
+      showToast(ok ? '📋 Copied Can-Edit invite link!' : 'Failed to copy link', ok ? 'success' : 'error');
+    });
+  }
+
+  if (btnMpCopyView) {
+    btnMpCopyView.addEventListener('click', async () => {
+      if (!mpHostState) return;
+      const url = mpHostState.publicViewUrl || mpHostState.lanViewUrl || mpHostState.viewInviteUrl;
+      if (!url) return showToast('No active view invite URL', 'error');
+      const ok = await copyTextToClipboard(url);
+      showToast(ok ? '👁️ Copied Can-View invite link!' : 'Failed to copy link', ok ? 'success' : 'error');
+    });
+  }
+
+  if (btnMpRotate) {
+    btnMpRotate.addEventListener('click', async () => {
+      const res = await api('/api/multiplayer/tokens/rotate', { method: 'POST', body: JSON.stringify({}) });
+      if (res && res.success) {
+        mpHostState = res;
+        renderMultiplayerView();
+        showToast('🔄 Invite links rotated (existing guests stay connected).', 'success');
+      }
+    });
+  }
+
+  if (btnMpTunnelStart) {
+    btnMpTunnelStart.addEventListener('click', async () => {
+      btnMpTunnelStart.disabled = true;
+      btnMpTunnelStart.textContent = '⏳ Starting cloudflared...';
+      try {
+        const res = await api('/api/multiplayer/tunnel/start', { method: 'POST', body: JSON.stringify({}) });
+        if (res && res.success) {
+          mpHostState = res;
+          renderMultiplayerView();
+          showToast('🌐 Public Cloudflare tunnel active!', 'success');
+        } else {
+          if (res) {
+            mpHostState = res;
+            renderMultiplayerView();
+          }
+          showToast((res && (res.tunnel?.error || res.error)) || 'Failed to start cloudflared', 'error');
+        }
+      } finally {
+        btnMpTunnelStart.disabled = false;
+        btnMpTunnelStart.textContent = '🌐 Start Free Cloudflare Tunnel';
+      }
+    });
+  }
+
+  if (btnMpTunnelStop) {
+    btnMpTunnelStop.addEventListener('click', async () => {
+      const res = await api('/api/multiplayer/tunnel/stop', { method: 'POST', body: JSON.stringify({}) });
+      if (res) {
+        mpHostState = res;
+        renderMultiplayerView();
+        showToast('Tunnel stopped.', 'info');
+      }
+    });
+  }
+
+  if (btnMpTunnelCustom) {
+    btnMpTunnelCustom.addEventListener('click', async () => {
+      const publicUrl = mpCustomTunnelInput ? mpCustomTunnelInput.value.trim() : '';
+      const res = await api('/api/multiplayer/tunnel/custom', {
+        method: 'POST',
+        body: JSON.stringify({ publicUrl })
+      });
+      if (res && res.success) {
+        mpHostState = res;
+        renderMultiplayerView();
+        showToast('🌐 Custom tunnel URL applied!', 'success');
+      } else {
+        showToast((res && res.error) || 'Invalid tunnel URL', 'error');
+      }
+    });
+  }
+
+  if (mpToggleApproval) {
+    mpToggleApproval.addEventListener('change', async () => {
+      const res = await api('/api/multiplayer/settings', {
+        method: 'POST',
+        body: JSON.stringify({ requireHostApproval: mpToggleApproval.checked })
+      });
+      if (res && res.success) {
+        mpHostState = res;
+        renderMultiplayerView();
+      }
+    });
+  }
+
+  if (mpToggleViewerChat) {
+    mpToggleViewerChat.addEventListener('change', async () => {
+      const res = await api('/api/multiplayer/settings', {
+        method: 'POST',
+        body: JSON.stringify({ allowViewerChat: mpToggleViewerChat.checked })
+      });
+      if (res && res.success) {
+        mpHostState = res;
+        renderMultiplayerView();
+      }
+    });
+  }
+
+  if (mpModeChat && mpModePrompt) {
+    mpModeChat.addEventListener('click', () => {
+      mpComposerMode = 'chat';
+      mpModeChat.classList.add('active');
+      mpModePrompt.classList.remove('active');
+    });
+    mpModePrompt.addEventListener('click', () => {
+      mpComposerMode = 'prompt';
+      mpModePrompt.classList.add('active');
+      mpModeChat.classList.remove('active');
+    });
+  }
+
+  async function sendHostComposerMessage() {
+    if (!mpComposerInput) return;
+    const text = mpComposerInput.value.trim();
+    if (!text) return;
+    mpComposerInput.value = '';
+    await api('/api/multiplayer/chat', {
+      method: 'POST',
+      body: JSON.stringify({ content: text, asPrompt: mpComposerMode === 'prompt' })
+    });
+  }
+
+  if (btnMpSend) {
+    btnMpSend.addEventListener('click', sendHostComposerMessage);
+  }
+  if (mpComposerInput) {
+    mpComposerInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendHostComposerMessage();
+      }
+    });
+  }
 });

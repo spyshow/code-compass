@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code Compass — Multiplayer Session</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/multiplayer-guest.css">
+</head>
+<body class="mp-body">
+
+  <!-- Toast Notification -->
+  <div id="mp-toast" class="mp-toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- 1. Join View -->
+  <main id="join-screen" class="join-screen">
+    <div class="join-card">
+      <div class="join-brand">
+        <div class="logo-badge" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 256 256" fill="none">
+            <defs>
+              <linearGradient id="mpBrandGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#2563eb"/>
+              </linearGradient>
+              <linearGradient id="mpBrandGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#818cf8"/>
+                <stop offset="100%" stop-color="#4f46e5"/>
+              </linearGradient>
+              <linearGradient id="mpBrandGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#c084fc"/>
+                <stop offset="100%" stop-color="#9333ea"/>
+              </linearGradient>
+            </defs>
+            <rect width="256" height="256" rx="56" fill="#0d1117"/>
+            <polygon points="128,38 174,106 128,92 82,106" fill="url(#mpBrandGrad1)"/>
+            <polygon points="74,122 122,108 122,196 46,218" fill="url(#mpBrandGrad2)"/>
+            <polygon points="182,122 210,218 134,196 134,108" fill="url(#mpBrandGrad3)"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="join-title">Code Compass Multiplayer</h1>
+          <p class="join-subtitle">Join a live collaborative coding &amp; AI workspace</p>
+        </div>
+      </div>
+
+      <div id="join-error" class="inline-error hidden" role="alert"></div>
+      <div id="resume-status" class="resume-status hidden">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Reconnecting to your previous session...</span>
+      </div>
+
+      <form id="join-form" class="join-form" novalidate>
+        <div class="form-field">
+          <label for="join-token">Invite Token</label>
+          <input
+            type="text"
+            id="join-token"
+            name="inviteToken"
+            placeholder="Paste invite token"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          >
+        </div>
+
+        <div class="form-field">
+          <label for="join-name">Display Name <span class="required-star">*</span></label>
+          <input
+            type="text"
+            id="join-name"
+            name="displayName"
+            placeholder="e.g. Alex (Frontend)"
+            maxlength="40"
+            autocomplete="nickname"
+            required
+          >
+        </div>
+
+        <div class="form-field">
+          <label for="join-passcode">Room Passcode <span class="optional-tag">(if required)</span></label>
+          <input
+            type="password"
+            id="join-passcode"
+            name="passcode"
+            placeholder="Optional passcode"
+            autocomplete="off"
+          >
+        </div>
+
+        <button type="submit" id="join-submit-btn" class="btn btn-primary btn-block">
+          Join Session
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <!-- 2. Active Room View -->
+  <div id="room-screen" class="room-screen hidden">
+    <!-- Top Header -->
+    <header class="room-header">
+      <div class="header-left">
+        <div class="logo-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 256 256" fill="none">
+            <defs>
+              <linearGradient id="mpHdrGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#2563eb"/>
+              </linearGradient>
+              <linearGradient id="mpHdrGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#818cf8"/>
+                <stop offset="100%" stop-color="#4f46e5"/>
+              </linearGradient>
+              <linearGradient id="mpHdrGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#c084fc"/>
+                <stop offset="100%" stop-color="#9333ea"/>
+              </linearGradient>
+            </defs>
+            <rect width="256" height="256" rx="56" fill="#0d1117"/>
+            <polygon points="128,38 174,106 128,92 82,106" fill="url(#mpHdrGrad1)"/>
+            <polygon points="74,122 122,108 122,196 46,218" fill="url(#mpHdrGrad2)"/>
+            <polygon points="182,122 210,218 134,196 134,108" fill="url(#mpHdrGrad3)"/>
+          </svg>
+        </div>
+        <div class="header-brand-text">
+          <span class="brand-name">Code Compass</span>
+          <span class="brand-sep">/</span>
+          <span id="room-workspace-name" class="workspace-name" title="Workspace">Workspace</span>
+        </div>
+      </div>
+
+      <div class="header-status-group">
+        <span id="connection-pill" class="status-pill status-disconnected">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-text">Disconnected</span>
+        </span>
+        <span id="role-pill" class="status-pill role-viewer" title="Your room permission">Can view</span>
+        <span id="agent-pill" class="status-pill agent-idle" title="AI Agent status">
+          <span class="agent-dot" aria-hidden="true"></span>
+          <span id="agent-status-text">Idle</span>
+        </span>
+        <button type="button" id="leave-btn" class="btn btn-danger btn-sm">Leave</button>
+      </div>
+    </header>
+
+    <!-- Online Participants Strip -->
+    <section class="participants-strip" aria-label="Online participants">
+      <div class="participants-label">Online</div>
+      <div id="participants-list" class="participants-list"></div>
+      <div id="typing-indicator" class="typing-indicator hidden" aria-live="polite"></div>
+    </section>
+
+    <!-- Mobile Tab Bar (<900px) -->
+    <nav id="mobile-tab-bar" class="mobile-tab-bar" aria-label="Mobile workspace views">
+      <button type="button" class="mobile-tab-btn active" data-mobile-tab="chat">
+        Chat &amp; AI
+      </button>
+      <button type="button" class="mobile-tab-btn" data-mobile-tab="diffs">
+        Diffs <span id="mobile-diffs-count" class="tab-count hidden">0</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-mobile-tab="files">
+        Files
+      </button>
+    </nav>
+
+    <!-- Main 2-Column Workspace -->
+    <div id="workspace-grid" class="workspace-grid" data-active-mobile-tab="chat">
+      <!-- Left Pane: Chat & AI Stream -->
+      <section id="pane-chat" class="pane pane-chat" aria-label="Chat and AI stream">
+        <div id="messages-feed" class="messages-feed" role="log" aria-live="polite"></div>
+
+        <!-- Pending AI Prompts Bar -->
+        <div id="pending-prompts-bar" class="pending-prompts-bar hidden" aria-label="Pending AI prompts">
+          <div class="pending-header">
+            <span class="pending-badge">Awaiting Host Approval...</span>
+            <span id="pending-count" class="pending-count">0</span>
+          </div>
+          <div id="pending-prompts-list" class="pending-list"></div>
+        </div>
+
+        <!-- Composer -->
+        <div id="composer-area" class="composer-area">
+          <div id="composer-notice" class="composer-notice hidden"></div>
+
+          <div id="composer-attachments" class="composer-attachments hidden"></div>
+
+          <div class="composer-toolbar">
+            <div class="mode-selector" role="group" aria-label="Message mode">
+              <button type="button" id="mode-chat-btn" class="mode-btn active" data-mode="chat">
+                Team Chat
+              </button>
+              <button
+                type="button"
+                id="mode-prompt-btn"
+                class="mode-btn"
+                data-mode="prompt"
+                title="Send prompt to Host's AI Agent"
+              >
+                Ask AI Agent
+              </button>
+            </div>
+
+            <button
+              type="button"
+              id="attach-context-btn"
+              class="btn btn-secondary btn-xs"
+              title="Attach Prompts, Roadmap features, or Ideation findings"
+            >
+              + Attach Context
+            </button>
+          </div>
+
+          <div class="composer-input-row">
+            <textarea
+              id="composer-input"
+              rows="2"
+              placeholder="Write a message to the team... (Enter to send, Shift+Enter for newline)"
+              aria-label="Message input"
+            ></textarea>
+            <button type="button" id="send-btn" class="btn btn-primary send-btn">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Pane: Live Context (Diffs & Repo Files) -->
+      <section id="pane-context" class="pane pane-context" aria-label="Workspace context">
+        <div class="context-subtabs" role="tablist">
+          <button
+            type="button"
+            id="subtab-diffs-btn"
+            class="context-subtab active"
+            data-subtab="diffs"
+            role="tab"
+            aria-selected="true"
+          >
+            Live Diffs <span id="diffs-file-count" class="subtab-badge">0</span>
+          </button>
+          <button
+            type="button"
+            id="subtab-files-btn"
+            class="context-subtab"
+            data-subtab="files"
+            role="tab"
+            aria-selected="false"
+          >
+            Repo Files
+          </button>
+        </div>
+
+        <!-- Live Diffs Panel -->
+        <div id="panel-diffs" class="context-panel active" role="tabpanel">
+          <div class="diffs-toolbar">
+            <div class="diffs-branch-row">
+              <span class="branch-badge" id="diff-branch-badge">No branch</span>
+              <span class="diffs-updated-at" id="diff-updated-at"></span>
+            </div>
+          </div>
+          <div id="diffs-body" class="diffs-body">
+            <div class="empty-panel-state">Waiting for workspace diff snapshot...</div>
+          </div>
+        </div>
+
+        <!-- Repo Files Panel -->
+        <div id="panel-files" class="context-panel hidden" role="tabpanel">
+          <div class="files-toolbar">
+            <input
+              type="search"
+              id="files-filter-input"
+              class="files-filter-input"
+              placeholder="Filter repository files..."
+              aria-label="Filter repository files"
+            >
+            <button type="button" id="files-refresh-btn" class="btn btn-secondary btn-xs" title="Refresh file tree">
+              Refresh
+            </button>
+          </div>
+          <div class="files-split">
+            <div id="files-tree" class="files-tree" role="tree" aria-label="Repository files">
+              <div class="empty-panel-state">Loading files...</div>
+            </div>
+            <div id="file-preview" class="file-preview">
+              <div class="empty-panel-state">Select a file to preview its contents</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 3. Attach Context Modal -->
+  <div id="context-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="context-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="context-modal-title">Attach Code Compass Context</h2>
+        <button type="button" id="context-modal-close" class="modal-close-btn" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab active" data-ctx-tab="prompts">Prompts</button>
+        <button type="button" class="modal-tab" data-ctx-tab="roadmap">Roadmap</button>
+        <button type="button" class="modal-tab" data-ctx-tab="ideation">Ideation</button>
+      </div>
+
+      <div class="modal-search-row">
+        <input
+          type="search"
+          id="context-search-input"
+          placeholder="Search items..."
+          aria-label="Search Code Compass context"
+        >
+      </div>
+
+      <div id="context-modal-list" class="modal-list"></div>
+
+      <div class="modal-footer">
+        <span id="context-selection-summary" class="modal-footer-info">Click an item to attach to your message</span>
+        <button type="button" id="context-modal-done" class="btn btn-primary btn-sm">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Closed / Kicked Overlay -->
+  <div id="closed-overlay" class="closed-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="closed-title">
+    <div class="closed-card">
+      <div class="closed-icon" aria-hidden="true">!</div>
+      <h2 id="closed-title">Session Ended</h2>
+      <p id="closed-reason" class="closed-reason">This multiplayer session is no longer active.</p>
+      <button type="button" id="closed-rejoin-btn" class="btn btn-primary">Back to Join Screen</button>
+    </div>
+  </div>
+
+  <script src="/multiplayer-guest.js"></script>
+</body>
+</html>

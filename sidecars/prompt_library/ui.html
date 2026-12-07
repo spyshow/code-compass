@@ -60,6 +60,10 @@
         <span class="tab-icon">🤖</span>
         <span class="tab-label">Agency</span>
       </button>
+      <button class="nav-tab" id="tab-btn-multiplayer" title="Live Multiplayer Coding Session">
+        <span class="tab-icon">👥</span>
+        <span class="tab-label">Multiplayer</span>
+      </button>
     </nav>
 
     <!-- 3. Actions Row on a New Line Under the Main Menu -->
@@ -419,6 +423,138 @@
       <!-- Agents Directory Grid -->
       <div class="agency-directory-grid" id="agency-directory-grid">
         <!-- Rendered via JS -->
+      </div>
+    </section>
+
+    <!-- VIEW 5: MULTIPLAYER CODING -->
+    <section id="view-multiplayer" class="view-panel hidden">
+      <div class="roadmap-toolbar">
+        <div class="toolbar-primary-row">
+          <button id="btn-mp-toggle-room" class="btn btn-primary btn-generate-main" title="Start or stop an isolated live multiplayer coding room">
+            ▶ Start Multiplayer Room
+          </button>
+          <span id="mp-status-pill" class="mp-pill mp-pill-off">Inactive</span>
+          <span id="mp-agent-badge" class="mp-pill">Mode: --</span>
+          <span id="mp-diff-badge" class="mp-pill">0 diffs</span>
+        </div>
+        <div class="toolbar-status-row">
+          <span class="toolbar-badge">Pinned Repo:</span>
+          <span id="mp-ws-path" class="roadmap-path">--</span>
+        </div>
+      </div>
+
+      <!-- Start Options (shown while room is inactive) -->
+      <div id="mp-setup-card" class="mp-card">
+        <div class="mp-card-title">🚀 Start a Live Collaborative Session</div>
+        <p class="mp-card-desc">
+          Share your active AI coding session, live Git diffs, and read-only repo files with teammates via an isolated guest server — zero cloud account required.
+        </p>
+        <div class="mp-setup-grid">
+          <div class="form-group">
+            <label for="mp-host-name">Your Host Name</label>
+            <input type="text" id="mp-host-name" placeholder="Host" value="Host">
+          </div>
+          <div class="form-group">
+            <label for="mp-passcode-input">Optional Room Passcode</label>
+            <input type="password" id="mp-passcode-input" placeholder="Leave blank for link-only access">
+          </div>
+        </div>
+        <label class="mp-checkbox-row">
+          <input type="checkbox" id="mp-init-approval" checked>
+          <span>Require Host Approval before sending guest prompts to the AI agent (Recommended)</span>
+        </label>
+      </div>
+
+      <!-- Active Room Console (shown while room is active) -->
+      <div id="mp-active-panel" class="hidden">
+        <!-- Invites & Connectivity -->
+        <div class="mp-card">
+          <div class="mp-card-header-row">
+            <div class="mp-card-title">🔗 Invite Links &amp; Tunnel</div>
+            <span id="mp-port-label" class="mp-muted-mono">Port: --</span>
+          </div>
+          <div class="mp-btn-row">
+            <button id="btn-mp-copy-edit" class="btn btn-xs btn-primary" title="Copy invite link with Can-Edit permission">
+              📋 Copy Can-Edit Link
+            </button>
+            <button id="btn-mp-copy-view" class="btn btn-xs btn-secondary" title="Copy invite link with Can-View permission">
+              👁️ Copy Can-View Link
+            </button>
+            <button id="btn-mp-rotate" class="btn btn-xs btn-secondary" title="Invalidate old invite links without disconnecting active guests">
+              🔄 Rotate Links
+            </button>
+          </div>
+          <div class="mp-url-preview" id="mp-lan-preview">LAN URL: --</div>
+
+          <div class="mp-tunnel-box">
+            <div class="mp-btn-row">
+              <button id="btn-mp-tunnel-start" class="btn btn-xs btn-secondary" title="Start a free Cloudflare Quick Tunnel (requires cloudflared)">
+                🌐 Start Free Cloudflare Tunnel
+              </button>
+              <button id="btn-mp-tunnel-stop" class="btn btn-xs btn-secondary hidden">
+                ⏹ Stop Tunnel
+              </button>
+            </div>
+            <div class="mp-custom-tunnel-row">
+              <input type="text" id="mp-custom-tunnel-input" placeholder="Or paste custom tunnel URL (https://...)" />
+              <button id="btn-mp-tunnel-custom" class="btn btn-xs btn-secondary">Set URL</button>
+            </div>
+            <div id="mp-tunnel-status" class="mp-url-preview">Tunnel: Stopped (LAN/localhost ready)</div>
+          </div>
+        </div>
+
+        <!-- Safety Controls & Participants -->
+        <div class="mp-card">
+          <div class="mp-card-header-row">
+            <div class="mp-card-title">🛡️ Safety &amp; Participants</div>
+            <span id="mp-participants-count" class="mp-muted-mono">1 online</span>
+          </div>
+          <div class="mp-toggles-row">
+            <label class="mp-checkbox-row">
+              <input type="checkbox" id="mp-toggle-approval" checked>
+              <span>Approve guest AI prompts</span>
+            </label>
+            <label class="mp-checkbox-row">
+              <input type="checkbox" id="mp-toggle-viewer-chat">
+              <span>Allow viewer chat</span>
+            </label>
+          </div>
+          <div id="mp-participants-list" class="mp-participants-list">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Pending AI Prompts Approval Queue -->
+        <div id="mp-pending-section" class="mp-card mp-pending-card hidden">
+          <div class="mp-card-header-row">
+            <div class="mp-card-title">⏳ Pending Guest AI Prompts</div>
+            <span id="mp-pending-count" class="mp-pill">0</span>
+          </div>
+          <div id="mp-pending-list" class="mp-pending-list">
+            <!-- Rendered via JS -->
+          </div>
+        </div>
+
+        <!-- Live Chat & AI Stream -->
+        <div class="mp-card">
+          <div class="mp-card-header-row">
+            <div class="mp-card-title">💬 Live Session Stream</div>
+            <span id="mp-ws-state" class="mp-muted-mono">Connecting...</span>
+          </div>
+          <div id="mp-messages-feed" class="mp-messages-feed">
+            <!-- Rendered via JS -->
+          </div>
+          <div class="mp-composer">
+            <div class="mp-composer-modes">
+              <button type="button" id="mp-mode-chat" class="mp-mode-btn active">💬 Team Chat</button>
+              <button type="button" id="mp-mode-prompt" class="mp-mode-btn">🤖 Ask AI Agent</button>
+            </div>
+            <div class="mp-composer-row">
+              <textarea id="mp-composer-input" rows="2" placeholder="Message teammates or prompt the AI agent..."></textarea>
+              <button id="btn-mp-send" class="btn btn-primary btn-xs">Send</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </div>
