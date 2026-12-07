@@ -6,9 +6,9 @@ export class AINotConfiguredError extends Error {
     }
 }
 /**
- * Minimal Gemini REST client that requests strict JSON output.
+ * Shared internal Gemini REST call returning raw text for the requested MIME type.
  */
-export async function generateJson(systemInstruction, userPrompt, timeoutMs = 240000) {
+async function callGeminiRaw(systemInstruction, userPrompt, responseMimeType, timeoutMs) {
     const { geminiApiKey, model } = loadAISettings();
     if (!geminiApiKey)
         throw new AINotConfiguredError();
@@ -26,7 +26,7 @@ export async function generateJson(systemInstruction, userPrompt, timeoutMs = 24
                 systemInstruction: { parts: [{ text: systemInstruction }] },
                 contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
                 generationConfig: {
-                    responseMimeType: 'application/json',
+                    responseMimeType,
                     temperature: 0.4
                 }
             }),
@@ -48,7 +48,7 @@ export async function generateJson(systemInstruction, userPrompt, timeoutMs = 24
             const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || 'empty response';
             throw new Error(`Gemini returned no content (${reason}).`);
         }
-        return parseJsonLoose(text);
+        return text;
     }
     catch (err) {
         if (err?.name === 'AbortError')
@@ -58,6 +58,19 @@ export async function generateJson(systemInstruction, userPrompt, timeoutMs = 24
     finally {
         clearTimeout(timer);
     }
+}
+/**
+ * Minimal Gemini REST client that requests strict JSON output.
+ */
+export async function generateJson(systemInstruction, userPrompt, timeoutMs = 240000) {
+    const text = await callGeminiRaw(systemInstruction, userPrompt, 'application/json', timeoutMs);
+    return parseJsonLoose(text);
+}
+/**
+ * Minimal Gemini REST client that requests plain text output.
+ */
+export async function generateText(systemInstruction, userPrompt, timeoutMs = 120000) {
+    return callGeminiRaw(systemInstruction, userPrompt, 'text/plain', timeoutMs);
 }
 export function parseJsonLoose(text) {
     const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
