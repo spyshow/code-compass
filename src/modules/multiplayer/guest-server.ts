@@ -302,6 +302,11 @@ export class GuestServer {
             },
             clientKey
           );
+          for (const client of this.wsServer.getClients()) {
+            if (client.meta.participantId === joined.participantId && client.meta.sessionToken !== joined.sessionToken) {
+              client.close(1000, 'Replaced by new session');
+            }
+          }
           sendJson(res, 200, joined);
         } catch (err: any) {
           const status = err instanceof RoomError ? err.statusCode : 400;
@@ -316,6 +321,17 @@ export class GuestServer {
         const participant = this.roomService.authenticateSession(sessionToken);
         if (!participant) {
           sendJson(res, 401, { error: 'Unauthorized: valid room session required.' });
+          return;
+        }
+
+        if (method === 'POST' && url.pathname === '/room/leave') {
+          this.roomService.leaveRoom(sessionToken);
+          for (const client of this.wsServer.getClients()) {
+            if (client.meta.sessionToken === sessionToken) {
+              client.close(1000, 'Left room');
+            }
+          }
+          sendJson(res, 200, { ok: true });
           return;
         }
 
@@ -361,6 +377,12 @@ export class GuestServer {
         if (method === 'GET' && url.pathname === '/room/compass-context') {
           const context = await this.getCompassContext();
           sendJson(res, 200, context);
+          return;
+        }
+
+        if (method === 'GET' && url.pathname === '/room/commands') {
+          const context = await this.getCompassContext();
+          sendJson(res, 200, { commands: context.slashCommands || [] });
           return;
         }
       }

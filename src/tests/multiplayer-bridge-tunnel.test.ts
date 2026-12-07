@@ -118,8 +118,8 @@ test('AgentBridge: detectMode prioritizes antigravity > gemini > mcp and formatP
     isGeminiConfigured: () => true
   });
 
-  // Without conversationId, falls back to gemini
-  assert.strictEqual(bridge.detectMode(), 'gemini');
+  // Even without conversationId, prioritizes antigravity (auto-creates conversation on first prompt)
+  assert.strictEqual(bridge.detectMode(), 'antigravity');
 
   bridge.setConversationId('conv-123');
   assert.strictEqual(bridge.getConversationId(), 'conv-123');
@@ -200,17 +200,24 @@ test('AgentBridge Tier 1 (antigravity): tails transcript.jsonl by byte offset wi
 
     assert.strictEqual(mode, 'antigravity');
     assert.strictEqual(apiCalls.length, 1);
-    assert.deepStrictEqual(apiCalls[0].slice(0, 3), ['send-message', '--conversation-id', convId]);
+    assert.deepStrictEqual(apiCalls[0].slice(0, 3), ['send-message', '--as-user', convId]);
     assert.ok(apiCalls[0][3].includes('[Multiplayer • @Bob] Fix the bug'));
     assert.deepStrictEqual(statuses[0], { status: 'thinking', mode: 'antigravity' });
 
-    // Append system/generic lines and then a model reply
+    // Append system/generic lines, an intermediate tool_calls turn, and then a final model reply
     fs.appendFileSync(
       transcriptPath,
       [
         JSON.stringify({ step_index: 1, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'ignore me' }),
         JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', content: 'tool output ignore' }),
-        JSON.stringify({ step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'New agent answer!' })
+        JSON.stringify({
+          step_index: 3,
+          source: 'MODEL',
+          type: 'PLANNER_RESPONSE',
+          content: 'Checking...',
+          tool_calls: [{ name: 'read_file' }]
+        }),
+        JSON.stringify({ step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'New agent answer!' })
       ].join('\n') + '\n',
       'utf8'
     );
@@ -219,6 +226,325 @@ test('AgentBridge Tier 1 (antigravity): tails transcript.jsonl by byte offset wi
 
     assert.strictEqual(outputs.length, 1);
     assert.strictEqual(outputs[0].text, 'New agent answer!');
+    assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'idle', mode: 'antigravity' });
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge Tier 1 (antigravity): auto-creates conversation via new-conversation when conversationId is unset and reuses it on follow-up prompts', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-autocreate-'));
+  const createdConvId = 'conv-created-1';
+  const apiCalls: string[][] = [];
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const outputs: Array<{ text: string; isSystem?: boolean }> = [];
+
+  const bridge = new AgentBridge({
+    isAgentAvailable: () => true,
+    isGeminiConfigured: () => false,
+    execAgentApi: async (args) => {
+      apiCalls.push(args);
+      if (args[0] === 'new-conversation') {
+        return { response: { conversationId: createdConvId } };
+      }
+      return { ok: true };
+    },
+    transcriptBaseDir: tmpBrain,
+    tailIntervalMs: 25,
+    tailTimeoutMs: 2000
+  });
+
+  try {
+    assert.strictEqual(bridge.detectMode(), 'antigravity');
+
+    const mode1 = await bridge.dispatchPrompt({
+      authorName: 'Jihad',
+      prompt: 'hi',
+      recentMessages: [],
+      workspaceName: 'Code Compass',
+      onStatus: (status, mode) => statuses.push({ status, mode }),
+      onOutput: (text, isSystem) => outputs.push({ text, isSystem })
+    });
+
+    assert.strictEqual(mode1, 'antigravity');
+    assert.strictEqual(apiCalls.length, 1);
+    assert.deepStrictEqual(apiCalls[0].slice(0, 3), [
+      'new-conversation',
+      '--title',
+      'Multiplayer: Code Compass'
+    ]);
+    assert.ok(apiCalls[0][3].includes('[Multiplayer • @Jihad] hi'));
+    assert.strictEqual(bridge.getConversationId(), createdConvId);
+
+    const logsDir = path.join(tmpBrain, createdConvId, '.system_generated', 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const transcriptPath = path.join(logsDir, 'transcript.jsonl');
+    fs.writeFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'First reply!' }) + '\n',
+      'utf8'
+    );
+
+    await waitFor(() => outputs.length >= 1 && statuses[statuses.length - 1]?.status === 'idle');
+    assert.strictEqual(outputs[0].text, 'First reply!');
+
+    const mode2 = await bridge.dispatchPrompt({
+      authorName: 'Alex',
+      prompt: 'follow up',
+      recentMessages: [],
+      workspaceName: 'Code Compass',
+      onStatus: (status, mode) => statuses.push({ status, mode }),
+      onOutput: (text, isSystem) => outputs.push({ text, isSystem })
+    });
+
+    assert.strictEqual(mode2, 'antigravity');
+    assert.strictEqual(apiCalls.length, 2);
+    assert.deepStrictEqual(apiCalls[1].slice(0, 3), ['send-message', '--as-user', createdConvId]);
+    assert.ok(apiCalls[1][3].includes('[Multiplayer • @Alex] follow up'));
+
+    fs.appendFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Second reply!' }) + '\n',
+      'utf8'
+    );
+
+    await waitFor(() => outputs.length >= 2 && statuses[statuses.length - 1]?.status === 'idle');
+    assert.strictEqual(outputs[1].text, 'Second reply!');
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge Tier 1 (antigravity): immediately reports send-message errors and resets to idle', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-err-'));
+  const convId = 'conv-err';
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const outputs: Array<{ text: string; isSystem?: boolean }> = [];
+
+  const bridge = new AgentBridge(
+    {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      execAgentApi: async () => {
+        throw new Error('conversation not found');
+      },
+      transcriptBaseDir: tmpBrain,
+      tailIntervalMs: 25,
+      tailTimeoutMs: 5000
+    },
+    convId
+  );
+
+  try {
+    const started = Date.now();
+    await bridge.dispatchPrompt({
+      authorName: 'Bob',
+      prompt: 'Hello?',
+      recentMessages: [],
+      workspaceName: 'Code Compass',
+      onStatus: (status, mode) => statuses.push({ status, mode }),
+      onOutput: (text, isSystem) => outputs.push({ text, isSystem })
+    });
+
+    assert.ok(Date.now() - started < 1000, 'should fail immediately without waiting for tailTimeoutMs');
+    assert.strictEqual(outputs.length, 1);
+    assert.strictEqual(outputs[0].isSystem, true);
+    assert.ok(outputs[0].text.includes('conversation not found'));
+    assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'idle', mode: 'antigravity' });
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge Tier 1 (antigravity): treats JSON error payloads from exit-0 agentapi as immediate failures', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-json-err-'));
+  const convId = 'conv-json-err';
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const outputs: Array<{ text: string; isSystem?: boolean }> = [];
+
+  const bridge = new AgentBridge(
+    {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      execAgentApi: async () => ({ response: {}, error: 'permission denied' }),
+      transcriptBaseDir: tmpBrain,
+      tailIntervalMs: 25,
+      tailTimeoutMs: 5000
+    },
+    convId
+  );
+
+  try {
+    const started = Date.now();
+    await bridge.dispatchPrompt({
+      authorName: 'Bob',
+      prompt: 'Hello?',
+      recentMessages: [],
+      workspaceName: 'Code Compass',
+      onStatus: (status, mode) => statuses.push({ status, mode }),
+      onOutput: (text, isSystem) => outputs.push({ text, isSystem })
+    });
+
+    assert.ok(Date.now() - started < 1000, 'should fail immediately without waiting for tailTimeoutMs');
+    assert.strictEqual(outputs.length, 1);
+    assert.strictEqual(outputs[0].isSystem, true);
+    assert.ok(outputs[0].text.includes('permission denied'));
+    assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'idle', mode: 'antigravity' });
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge Tier 1 (antigravity): falls back to positional send-message if --as-user is rejected', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-fallback-'));
+  const convId = 'conv-fallback';
+  const logsDir = path.join(tmpBrain, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  const transcriptPath = path.join(logsDir, 'transcript.jsonl');
+  fs.writeFileSync(transcriptPath, '', 'utf8');
+
+  const apiCalls: string[][] = [];
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const outputs: Array<{ text: string; isSystem?: boolean }> = [];
+
+  const bridge = new AgentBridge(
+    {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      execAgentApi: async (args) => {
+        apiCalls.push(args);
+        if (args.includes('--as-user')) {
+          throw new Error('unknown flag: --as-user (only available to sidecars)');
+        }
+        return { ok: true };
+      },
+      transcriptBaseDir: tmpBrain,
+      tailIntervalMs: 25,
+      tailTimeoutMs: 2000
+    },
+    convId
+  );
+
+  try {
+    await bridge.dispatchPrompt({
+      authorName: 'Alice',
+      prompt: 'Check tests',
+      recentMessages: [],
+      workspaceName: 'Code Compass',
+      onStatus: (status, mode) => statuses.push({ status, mode }),
+      onOutput: (text, isSystem) => outputs.push({ text, isSystem })
+    });
+
+    assert.strictEqual(apiCalls.length, 2);
+    assert.deepStrictEqual(apiCalls[0].slice(0, 3), ['send-message', '--as-user', convId]);
+    assert.deepStrictEqual(apiCalls[1].slice(0, 2), ['send-message', convId]);
+
+    fs.appendFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Fallback worked!' }) + '\n',
+      'utf8'
+    );
+
+    await waitFor(() => outputs.length > 0 && statuses.some((s) => s.status === 'idle'));
+    assert.strictEqual(outputs[0].text, 'Fallback worked!');
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge.startActivityMonitor detects in-flight Host IDE activity on attach and tracks thinking <-> idle transitions', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-monitor-'));
+  const convId = 'conv-monitor-1';
+  const logsDir = path.join(tmpBrain, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  const transcriptPath = path.join(logsDir, 'transcript.jsonl');
+
+  fs.writeFileSync(
+    transcriptPath,
+    [
+      JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Fix bug' }),
+      JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [{ name: 'run_command' }]
+      })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const bridge = new AgentBridge(
+    {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      transcriptBaseDir: tmpBrain,
+      tailIntervalMs: 20,
+      activityStaleMs: 2000
+    },
+    convId
+  );
+
+  try {
+    bridge.startActivityMonitor((status, mode) => statuses.push({ status, mode }));
+    assert.deepStrictEqual(statuses[0], { status: 'thinking', mode: 'antigravity' });
+
+    fs.appendFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'Done!' }) + '\n',
+      'utf8'
+    );
+    await waitFor(() => statuses.some((s) => s.status === 'idle'));
+    assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'idle', mode: 'antigravity' });
+
+    fs.appendFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 3, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Next task' }) + '\n',
+      'utf8'
+    );
+    await waitFor(() => statuses.length >= 3 && statuses[statuses.length - 1].status === 'thinking');
+    assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'thinking', mode: 'antigravity' });
+  } finally {
+    bridge.dispose();
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+});
+
+test('AgentBridge.startActivityMonitor reverts stale thinking state to idle if cancelled', async () => {
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-brain-stale-'));
+  const convId = 'conv-stale-1';
+  const logsDir = path.join(tmpBrain, convId, '.system_generated', 'logs');
+  fs.mkdirSync(logsDir, { recursive: true });
+  const transcriptPath = path.join(logsDir, 'transcript.jsonl');
+
+  fs.writeFileSync(
+    transcriptPath,
+    JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'Cancelled task' }) + '\n',
+    'utf8'
+  );
+
+  const statuses: Array<{ status: string; mode: string }> = [];
+  const bridge = new AgentBridge(
+    {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      transcriptBaseDir: tmpBrain,
+      tailIntervalMs: 20,
+      activityStaleMs: 80
+    },
+    convId
+  );
+
+  try {
+    bridge.startActivityMonitor((status, mode) => statuses.push({ status, mode }));
+    assert.deepStrictEqual(statuses[0], { status: 'thinking', mode: 'antigravity' });
+
+    await waitFor(() => statuses.some((s) => s.status === 'idle'), 1500);
     assert.deepStrictEqual(statuses[statuses.length - 1], { status: 'idle', mode: 'antigravity' });
   } finally {
     bridge.dispose();

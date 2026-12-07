@@ -6,7 +6,7 @@
 
 <p align="center">
   <em>Plugin ID: <code>code-compass</code> · Repository: <code>spyshow/code-compass</code></em><br />
-  <strong>A free, local-first, zero-dependency developer productivity toolkit for <a href="https://antigravity.google/docs/plugins/">Google Antigravity</a>, any MCP client (Claude Desktop, Cursor, Windsurf, Cline), or standalone use — featuring a Prompt Library, AI Strategic Roadmap Planner, Codebase Ideation & Security Auditor, and Agency Agents Integration Hub.</strong>
+  <strong>A free, local-first, zero-dependency developer productivity toolkit for <a href="https://antigravity.google/docs/plugins/">Google Antigravity</a>, any MCP client (Claude Desktop, Cursor, Windsurf, Cline), or standalone use — featuring a Prompt Library, AI Strategic Roadmap Planner, Codebase Ideation & Security Auditor, Agency Agents Integration Hub, and Multiplayer Coding.</strong>
 </p>
 
 <p align="center">
@@ -16,11 +16,11 @@
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178c6?style=flat-square" alt="TypeScript"></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-28%20Tools-8b5cf6?style=flat-square" alt="MCP Protocol"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-orange?style=flat-square" alt="License"></a>
-  <a href="#-development--testing"><img src="https://img.shields.io/badge/Tests-63%2F63%20Passing-brightgreen?style=flat-square" alt="Tests"></a>
+  <a href="#-development--testing"><img src="https://img.shields.io/badge/Tests-74%2F74%20Passing-brightgreen?style=flat-square" alt="Tests"></a>
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Antigravity Tools Live Walkthrough — Prompt Library, MoSCoW Roadmap, Offline Security/Perf Audit, and Agency Agents Hub" width="900" />
+  <img src="assets/demo.gif" alt="Code Compass Live Walkthrough — Prompt Library, MoSCoW Roadmap, Offline Security/Perf Audit, Agency Agents Hub, and Multiplayer Coding" width="900" />
 </p>
 
 > **Try it in 30 seconds (no API key or IDE setup required):**
@@ -33,7 +33,7 @@
 
 ## 📑 Table of Contents
 
-- [Why Antigravity Tools?](#-why-antigravity-tools)
+- [Why Code Compass?](#-why-code-compass)
 - [Core Modules & Features](#-core-modules--features)
   - [1. Prompt Library & Dynamic Clipboard Injection](#1--prompt-library--dynamic-clipboard-injection)
   - [2. AI Strategic Roadmap & Competitor Planner](#2-️-ai-strategic-roadmap--competitor-planner)
@@ -65,9 +65,9 @@
 
 ---
 
-## 🌟 Why Antigravity Tools?
+## 🌟 Why Code Compass?
 
-Antigravity Tools brings four engineering productivity workflows into a single **local-first** TypeScript/Node.js plugin with zero third-party runtime dependencies:
+Code Compass brings five engineering productivity workflows into a single **local-first** TypeScript/Node.js plugin with zero third-party runtime dependencies:
 
 - **Four Surfaces, One Core**: Use the interactive **Antigravity Sidecar Aux Pane**, call any of **28 MCP tools** from your AI agent, run the **Standalone Web Dashboard** (`http://localhost:4321`), or automate via the **CLI**.
 - **Zero Runtime Dependencies**: Built exclusively on Node.js (`18+`) and TypeScript (`5.7+`) — works across **Windows**, **macOS**, and **Linux** without external package bloat.
@@ -81,18 +81,18 @@ Antigravity Tools brings four engineering productivity workflows into a single *
 ## 🧩 Core Modules & Features
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│                                   ANTIGRAVITY TOOLS                                     │
-├──────────────────────┬──────────────────────────┬───────────────────────┬───────────────┤
-│ 📚 PROMPT LIBRARY    │ 🗺️ STRATEGIC ROADMAP     │ 💡 CODEBASE IDEATION  │ 🤖 AGENCY HUB │
-├──────────────────────┼──────────────────────────┼───────────────────────┼───────────────┤
-│ • {{var}} Templates  │ • Codebase Introspection │ • Feature Ideas (ci)  │ • 280+ Agents │
-│ • {{var:default}}    │ • Competitor Benchmarks  │ • Perf Audits (perf)  │ • /pipeline   │
-│ • Live Preview Modal │ • 3-Phase MoSCoW Plan    │ • Security (sec / CWE)│ • [CALL_AGENT]│
-│ • Native OS Paste    │ • Status & Delete Ctrl   │ • Quality & Tech Debt │ • Registry MD │
-│ • JSON Import/Export │ • Export ROADMAP.md      │ • 0-100 Health Scores │ • Quick Prompts│
-│ • 8 MCP Tools        │ • 7 MCP Tools            │ • 5 MCP Tools         │ • 3 MCP Tools │
-└──────────────────────┴──────────────────────────┴───────────────────────┴───────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                               CODE COMPASS                                               │
+├────────────────────┬───────────────────────┬─────────────────────┬───────────────┬───────────────────────┤
+│ 📚 PROMPT LIBRARY  │ 🗺️ STRATEGIC ROADMAP  │ 💡 CODEBASE IDEATION│ 🤖 AGENCY HUB │ 👥 MULTIPLAYER CODING │
+├────────────────────┼───────────────────────┼─────────────────────┼───────────────┼───────────────────────┤
+│ • {{var}} Templates│ • Code Introspection  │ • Feature Ideas (ci)│ • 280+ Agents │ • Live WS + Guest App │
+│ • {{var:default}}  │ • Competitor Analysis │ • Perf Audits (perf)│ • /pipeline   │ • / Skills & Commands │
+│ • Live Preview     │ • 3-Phase MoSCoW Plan │ • Security (CWE)    │ • [CALL_AGENT]│ • Live Git Diffs      │
+│ • Native OS Paste  │ • Status & Delete Ctrl│ • Quality & Debt    │ • Registry MD │ • RBAC & Host Gate    │
+│ • JSON Import/Exp  │ • Export ROADMAP.md   │ • 0-100 Health Strip│ • Quick Prompts│ • Markdown & AI Pulse │
+│ • 8 MCP Tools      │ • 7 MCP Tools         │ • 5 MCP Tools       │ • 3 MCP Tools │ • 5 MCP Tools         │
+└────────────────────┴───────────────────────┴─────────────────────┴───────────────┴───────────────────────┘
 ```
 
 ### 1. 📚 Prompt Library & Dynamic Clipboard Injection
@@ -138,16 +138,18 @@ Native TypeScript bridge for the 280+ specialist skills from [Agency Agents](htt
 ### 5. 👥 Multiplayer Coding (Live Collaborative Sessions)
 Freebuff-style real-time collaborative AI coding sessions running directly from your machine with zero cloud account or runtime dependencies:
 - **Isolated Ephemeral Guest Server + RFC 6455 WebSockets**: Spawns a dedicated guest HTTP/WebSocket server (default port `4322`) exposing only `/join`, `/room/*`, and `/room/ws` so Host-only endpoints remain unreachable to guests and tunnels.
-- **Can-Edit & Can-View Invite Links**: Generates separate 32-byte invite tokens for `editor` and `viewer` roles, optional passcode protection, role switching, instant kick (`4003`), and non-disruptive token rotation.
+- **Can-Edit & Can-View Invite Links**: Generates separate 32-byte invite tokens for `editor` and `viewer` roles, optional passcode protection, role switching, instant kick (`4003`), deduplicated rejoin handling, and non-disruptive token rotation.
 - **Host Approval Safety Gate (ON by default)**: Queues guest AI prompts for one-click Host **Approve & Send** or **Reject**, or toggle direct steering for trusted teammates.
-- **3-Tier AI Bridge**: Dispatches approved prompts to your active Antigravity conversation (`agentapi` + incremental `transcript.jsonl` tailing), Gemini REST API fallback, or connected MCP clients.
+- **3-Tier AI Bridge with Live Status & Auto-Conversation**: Dispatches approved prompts to your active Antigravity conversation via `agentapi send-message --as-user` (automatically creating a conversation via `agentapi new-conversation` if started from a blank New Conversation screen), tails `transcript.jsonl` incrementally by byte offset, and passively monitors `transcript.jsonl` so the remote **`AI Idle` / `Agent thinking...`** status pill beside `+ Attach Context` reflects both Multiplayer prompts and direct Host IDE turns. Falls back cleanly to Gemini REST API or connected MCP clients.
+- **`/` Slash Commands & Skills Palette (`GET /room/commands`)**: Remote **Can edit** teammates can type `/` or tap **`/ Skills`** in the composer to search and invoke built-in actions (`/review`, `/plan`, `/debug`, `/roadmap`, `/ideation`, `/diff`), workspace workflows, Prompt Library templates, installed skills, and Agency Agents — with zero host paths leaked and server-side expansion before forwarding to the AI Agent.
+- **Formatted Markdown Messages**: XSS-safe Markdown rendering (headings, bold/italic, inline code, fenced code blocks, ordered/unordered lists, blockquotes, links, and file badges) in both the Remote Guest feed and the Host Live Session Stream.
 - **Live Git Diffs & Safe Read-Only File Viewer**: Streams workspace diffs in real time and lets teammates browse repo files read-only (hard-blocking `.env*`, keys, `.git/`, and `node_modules/`) plus attach Code Compass Prompts/Roadmap/Ideation cards.
 - **LAN & Free Internet Tunnel Sharing**: Works out of the box on LAN/Tailscale, or start a free **Cloudflare Quick Tunnel** (`cloudflared`) or custom tunnel URL directly from the UI.
 
 ### 6. 📁 Multi-Project Workspace Switcher
 - Displays the active project name and path in the persistent **📁 Project** header bar.
 - **Sync**: Queries Antigravity conversation metadata via `/preload.js` and `/api/workspace` to snap to the active conversation's repository.
-- **Change**: Point Antigravity Tools to any folder path on disk; Roadmap, Ideation, and Agency views refresh immediately using isolated workspace storage.
+- **Change**: Point Code Compass to any folder path on disk; Roadmap, Ideation, and Agency views refresh immediately using isolated workspace storage.
 
 ---
 
@@ -175,7 +177,7 @@ npm run install-plugin
 
 `npm run install-plugin` automatically copies the plugin bundle into `~/.gemini/config/plugins/code-compass` and registers both the plugin and sidecar inside `~/.gemini/config/config.json` (preserving all existing plugins and settings). Pass `--dry-run` (`node dist/cli.js install-plugin --dry-run`) to preview paths before writing anything. You can also validate and install via the official Antigravity CLI (`agy plugin validate --strict .` and `agy plugin install .`).
 
-*(Optional)* Verify everything compiles and passes all 36 tests:
+*(Optional)* Verify everything compiles and passes all 74 tests:
 ```bash
 npm test
 ```
@@ -225,7 +227,7 @@ Then ensure `~/.gemini/config/config.json` contains:
 
 ### Option B: Connect MCP Server Only (Without Sidecar UI)
 
-If you only want the 23 MCP tools in Antigravity or another MCP-compatible client, clone and build the repo first (`npm install && npm run build`), then add an entry to your MCP configuration pointing to `dist/mcp-server.js`:
+If you only want the 28 MCP tools in Antigravity or another MCP-compatible client, clone and build the repo first (`npm install && npm run build`), then add an entry to your MCP configuration pointing to `dist/mcp-server.js`:
 
 ```json
 {
@@ -244,7 +246,7 @@ On Windows, use an escaped path such as `"C:\\path\\to\\code-compass\\dist\\mcp-
 
 ### Option C: Standalone Web Dashboard & CLI
 
-You can run the full 4-tab Web UI and CLI directly from your local clone without Antigravity:
+You can run the full 5-tab Web UI and CLI directly from your local clone without Antigravity:
 
 ```bash
 # Start the local web dashboard (opens http://localhost:4321 automatically)
@@ -302,7 +304,9 @@ All plugin state lives under `~/.gemini/antigravity-toolkit/`:
         ├── discovery.json                    # Project Discovery analysis
         ├── competitors.json                  # Competitor intelligence & pain points
         ├── roadmap.json                      # 3-phase MoSCoW roadmap & feature statuses
-        └── ideation.json                     # 4-pillar ideation & health score report
+        ├── ideation.json                     # 4-pillar ideation & health score report
+        └── multiplayer/
+            └── session.json                  # Persisted multiplayer room transcript & settings
 ```
 
 ---
@@ -311,7 +315,7 @@ All plugin state lives under `~/.gemini/antigravity-toolkit/`:
 
 ### Method 1: Antigravity Sidecar Aux Pane
 
-Open **Plugins → Antigravity Tools** in the right-hand Auxiliary Pane:
+Open **Plugins → Code Compass** in the right-hand Auxiliary Pane:
 
 1. **Workspace Bar (`📁 Project`)**: Verify the active repository path, click **Sync** to match your open conversation workspace, or click **Change** to target any project folder.
 2. **📚 Prompts Tab**:
@@ -331,12 +335,16 @@ Open **Plugins → Antigravity Tools** in the right-hand Auxiliary Pane:
    - View detected specialist count and integration file checklist (`registry.md`, `pipeline.md`, `rules.md`, `readme.md`).
    - Click **⚡ Integrate Agency** to bootstrap Agency Agents files into your active workspace, or **🔄 Re-Scan** after installing new skills.
    - Launch **Quick Prompts** or search the directory to **📋 Copy ID** / **✨ Call Agent**.
+6. **👥 Multiplayer Tab**:
+   - Click **Start Room** to launch the isolated Guest server, copy **Can-Edit** or **Can-View** invite links, and optionally start a **Cloudflare Quick Tunnel** or paste a custom tunnel URL.
+   - Manage participants (toggle `Can edit` / `Can view`, kick, rotate invite links), approve or reject queued guest AI prompts, and chat or steer the AI agent in the formatted **Live Session Stream**.
+   - Remote guests join from any browser with live Git diffs, safe read-only repo browsing, a **`/` Skills & Commands** palette, **`+ Attach Context`**, and a live **`AI Idle` / `Agent thinking...`** status pill right beside the composer.
 
 ---
 
 ### Method 2: Autonomous AI Agent Execution (28 MCP Tools)
 
-Antigravity Tools registers **28 MCP tools** via `mcp_config.json`:
+Code Compass registers **28 MCP tools** via `mcp_config.json`:
 
 | Module | Tool Name | Description |
 | :--- | :--- | :--- |
@@ -448,7 +456,10 @@ code-compass/
 │       ├── ui.html                 # Aux Pane HTML shell (loads /preload.js)
 │       ├── index.html              # Dashboard HTML mirror
 │       ├── app.js                  # Client UI controller
-│       └── styles.css              # Dark-theme UI styles
+│       ├── styles.css              # Dark-theme UI styles
+│       ├── multiplayer-guest.html  # Standalone Multiplayer Guest web app
+│       ├── multiplayer-guest.js    # Guest WebSocket, / Skills palette & Markdown renderer
+│       └── multiplayer-guest.css   # Guest responsive dark-theme styles
 └── src/
     ├── types.ts                    # Shared PluginModule & MCP contracts
     ├── index.ts                    # Public package exports
@@ -462,20 +473,27 @@ code-compass/
     │   ├── roadmap/                # Module 2: Discovery, competitors, MoSCoW planner
     │   ├── ideation/               # Module 3: 4-pillar scanner, health scores, bridge
     │   ├── agency/                 # Module 4: Agency Agents detector & generator
-    │   ├── multiplayer/            # Module 5: GuestServer, RFC 6455 WS, RBAC, 3-tier AI bridge
+    │   ├── multiplayer/            # Module 5: GuestServer, RFC 6455 WS, RBAC, / Skills catalog, 3-tier AI bridge
     │   └── ai/                     # Worker threads runner, Gemini client, context builder
     ├── web/
     │   ├── server.ts               # HTTP server, /api/* dispatcher, /preload.js & clipboard bridge
     │   └── public/                 # Canonical web assets (synced to dist/web/public & sidecars/)
-    └── tests/                      # Automated node:test suite (36 tests across 8 files)
+    └── tests/                      # Automated node:test suite (74 tests across 15 files)
         ├── agency.test.ts
         ├── ideation.test.ts
         ├── installer.test.ts
         ├── interpolator.test.ts
+        ├── multiplayer-bridge-tunnel.test.ts
+        ├── multiplayer-integration.test.ts
+        ├── multiplayer-room.test.ts
+        ├── multiplayer-slash-catalog.test.ts
+        ├── multiplayer-storage.test.ts
+        ├── multiplayer-workspace.test.ts
         ├── roadmap.test.ts
         ├── service.test.ts
         ├── storage.test.ts
-        └── workspace.test.ts
+        ├── workspace.test.ts
+        └── ws-server.test.ts
 ```
 
 ### Extending with New Modules
@@ -500,17 +518,17 @@ npm run build
 # Watch mode during backend TypeScript development
 npm run build:watch
 
-# Build and run the full node:test suite (36 tests)
+# Build and run the full node:test suite (74 tests)
 npm test
 ```
 
-> **Frontend asset note:** [`src/web/public/`](./src/web/public/app.js) holds the canonical frontend files (`ui.html`, `index.html`, `app.js`, `styles.css`). If you edit frontend files, mirror them to [`sidecars/prompt_library/`](./sidecars/prompt_library/) and run `npm run build` so both standalone and sidecar views stay in sync.
+> **Frontend asset note:** [`src/web/public/`](./src/web/public/app.js) holds the canonical frontend files (`ui.html`, `index.html`, `app.js`, `styles.css`, `multiplayer-guest.html`, `multiplayer-guest.js`, `multiplayer-guest.css`). If you edit frontend files, mirror them to [`sidecars/prompt_library/`](./sidecars/prompt_library/) and run `npm run build` so both standalone and sidecar views stay in sync.
 
 ---
 
 ## 🔧 Troubleshooting
 
-- **Sidecar pane fails to load in Antigravity**: Confirm `npm run build` succeeded and that you copied `dist/` alongside `sidecars/` into `~/.gemini/config/plugins/code-compass/`.
+- **Sidecar pane fails to load or still shows an older build in Antigravity**: Confirm `npm run build && npm run install-plugin` succeeded, then **fully quit and restart Google Antigravity** (closing/reopening only the sidecar tab does not restart the background Node sidecar process).
 - **"Failed to copy to clipboard" on Linux**: Install a native clipboard binary (`sudo apt install wl-clipboard` on Wayland or `sudo apt install xclip` on X11) so `POST /api/clipboard` can write to the system clipboard.
 - **Port `4321` is already in use**: The server automatically falls back to an available ephemeral port (`EADDRINUSE` handling), or you can set `AGY_TOOLKIT_PORT=4500` / pass `--port 4500` to `node dist/cli.js ui`.
 - **Showing the wrong project in the sidecar**: Click **Sync** in the **📁 Project** header bar to re-read your active Antigravity conversation workspace, or click **Change** to enter the folder path manually.
@@ -519,7 +537,7 @@ npm test
 
 ## 🤝 Community & Contributing
 
-Antigravity Tools is free, open-source software built in the open. Contributions of all sizes are welcome:
+Code Compass is free, open-source software built in the open. Contributions of all sizes are welcome:
 
 - **Share a Prompt Pack:** Browse or contribute curated `{{variable}}` packs in [`community-prompts/`](./community-prompts/README.md) (no TypeScript required).
 - **Ask Questions & Share Workflows:** Use [GitHub Discussions](https://github.com/spyshow/code-compass/discussions) for setup help, MCP configurations, and Show & Tell.

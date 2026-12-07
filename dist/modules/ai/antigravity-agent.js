@@ -11,7 +11,7 @@ export function isAntigravityAgentAvailable() {
  * Executes an agentapi CLI command using ANTIGRAVITY_AGENTAPI_EXE (matching sidecar_sdk).
  */
 export function execAgentApi(args, projectId) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const env = { ...process.env };
         if (projectId) {
             env.ANTIGRAVITY_PROJECT_ID = projectId;
@@ -19,16 +19,26 @@ export function execAgentApi(args, projectId) {
         const exe = process.env.ANTIGRAVITY_AGENTAPI_EXE;
         const file = exe || 'agentapi';
         const execArgs = exe ? ['agentapi', ...args] : args;
-        execFile(file, execArgs, { env, timeout: 15000 }, (err, stdout) => {
-            if (err || !stdout) {
-                resolve(null);
+        execFile(file, execArgs, { env, timeout: 15000 }, (err, stdout, stderr) => {
+            if (err) {
+                reject(new Error(stderr?.trim() || err.message || 'agentapi command failed'));
+                return;
+            }
+            const trimmed = stdout?.trim() || '';
+            if (!trimmed) {
+                resolve({ ok: true });
                 return;
             }
             try {
-                resolve(JSON.parse(stdout.trim()));
+                const parsed = JSON.parse(trimmed);
+                if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string' && parsed.error.trim()) {
+                    reject(new Error(parsed.error.trim()));
+                    return;
+                }
+                resolve(parsed);
             }
             catch {
-                resolve({ raw: stdout.trim() });
+                resolve({ raw: trimmed });
             }
         });
     });

@@ -1,12 +1,14 @@
 import type { AgentBridgeMode, AgentStatus, AttachedContextRef, RoomMessage } from './types.js';
 export interface AgentBridgeDeps {
-    execAgentApi?: (args: string[]) => Promise<any>;
+    execAgentApi?: (args: string[], projectId?: string) => Promise<any>;
     isAgentAvailable?: () => boolean;
     generateText?: (sys: string, prompt: string) => Promise<string>;
     isGeminiConfigured?: () => boolean;
+    resolveProjectId?: (conversationId: string) => Promise<string | undefined>;
     transcriptBaseDir?: string;
     tailIntervalMs?: number;
     tailTimeoutMs?: number;
+    activityStaleMs?: number;
 }
 export interface DispatchPromptInput {
     authorName: string;
@@ -27,6 +29,7 @@ export declare class AgentBridge {
     private readonly deps;
     private conversationId?;
     private activeTailTimer;
+    private activityMonitorTimer;
     private tailGeneration;
     constructor(deps?: AgentBridgeDeps, initialConversationId?: string);
     setConversationId(conversationId?: string): void;
@@ -37,6 +40,13 @@ export declare class AgentBridge {
     private dispatchAntigravity;
     private startTailing;
     private dispatchGemini;
+    /**
+     * Passively monitors the linked Antigravity conversation's `transcript.jsonl`
+     * so remote guests see live `thinking` / `idle` status even when the Host chats
+     * directly with the AI in Antigravity's main IDE pane.
+     */
+    startActivityMonitor(onStatus: (status: AgentStatus, mode: AgentBridgeMode) => void): void;
+    stopActivityMonitor(): void;
     private stopTailing;
     dispose(): void;
 }

@@ -4,6 +4,7 @@ import * as path from 'path';
 import { execAgentApi, isAntigravityAgentAvailable } from '../ai/antigravity-agent.js';
 import { generateText } from '../ai/gemini-client.js';
 import { isAIConfigured } from '../ai/settings.js';
+import { getConversationMetadata } from '../workspace.js';
 import type {
   AgentBridgeMode,
   AgentStatus,
@@ -12,13 +13,15 @@ import type {
 } from './types.js';
 
 export interface AgentBridgeDeps {
-  execAgentApi?: (args: string[]) => Promise<any>;
+  execAgentApi?: (args: string[], projectId?: string) => Promise<any>;
   isAgentAvailable?: () => boolean;
   generateText?: (sys: string, prompt: string) => Promise<string>;
   isGeminiConfigured?: () => boolean;
+  resolveProjectId?: (conversationId: string) => Promise<string | undefined>;
   transcriptBaseDir?: string;
   tailIntervalMs?: number;
   tailTimeoutMs?: number;
+  activityStaleMs?: number;
 }
 
 export interface DispatchPromptInput {
@@ -32,17 +35,20 @@ export interface DispatchPromptInput {
 }
 
 interface ResolvedAgentBridgeDeps {
-  execAgentApi: (args: string[]) => Promise<any>;
+  execAgentApi: (args: string[], projectId?: string) => Promise<any>;
   isAgentAvailable: () => boolean;
   generateText: (sys: string, prompt: string) => Promise<string>;
   isGeminiConfigured: () => boolean;
+  resolveProjectId: (conversationId: string) => Promise<string | undefined>;
   transcriptBaseDir: string;
   tailIntervalMs: number;
   tailTimeoutMs: number;
+  activityStaleMs: number;
 }
 
 const DEFAULT_TAIL_INTERVAL_MS = 1500;
 const DEFAULT_TAIL_TIMEOUT_MS = 120000;
+const DEFAULT_ACTIVITY_STALE_MS = 120000;
 const IGNORED_ENTRY_TYPES = new Set(['GENERIC', 'SYSTEM_MESSAGE', 'USER_MESSAGE']);
 
 function extractTextFromParts(parts: unknown): string {
@@ -83,6 +89,12 @@ function extractTranscriptAssistantText(entry: any): string | null {
     return null;
   }
 
+  // Intermediate tool-calling turns emit PLANNER_RESPONSE entries with tool_calls;
+  // wait for the final assistant response without pending tool_calls.
+  if (Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0) {
+    return null;
+  }
+
   let text = '';
   if (typeof entry.content === 'string') {
     text = entry.content.trim();
@@ -118,6 +130,77 @@ function readAppendedBytes(filePath: string, offset: number): { chunk: string; n
   }
 }
 
+function classifyTranscriptActivity(entry: any): AgentStatus | null {
+  if (!entry || typeof entry !== 'object') return null;
+
+  // Final assistant response without pending tool_calls marks turn completion
+  if (extractTranscriptAssistantText(entry) !== null) {
+    return 'idle';
+  }
+
+  const status = typeof entry.status === 'string' ? entry.status.toUpperCase() : '';
+  if (status === 'RUNNING' || status === 'PENDING' || status === 'IN_PROGRESS') {
+    return 'thinking';
+  }
+
+  const source = typeof entry.source === 'string' ? entry.source.toUpperCase() : '';
+  const type = typeof entry.type === 'string' ? entry.type.toUpperCase() : '';
+  const role = typeof entry.role === 'string' ? entry.role.toLowerCase() : '';
+
+  if (
+    type === 'USER_INPUT' ||
+    type === 'USER_MESSAGE' ||
+    source === 'USER_EXPLICIT' ||
+    source === 'USER' ||
+    role === 'user'
+  ) {
+    return 'thinking';
+  }
+
+  if (type === 'GENERIC') {
+    return 'thinking';
+  }
+
+  if (Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0) {
+    return 'thinking';
+  }
+
+  return null;
+}
+
+function readTailLines(filePath: string, maxBytes = 65536): string[] {
+  const stat = fs.statSync(filePath);
+  if (stat.size <= 0) return [];
+  const start = Math.max(0, stat.size - maxBytes);
+  const length = stat.size - start;
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const bytesRead = fs.readSync(fd, buffer, 0, length, start);
+    const text = buffer.subarray(0, bytesRead).toString('utf8');
+    const lines = text.split(/\r?\n/);
+    // Drop first line if we started mid-file since it may be truncated
+    if (start > 0 && lines.length > 0) {
+      lines.shift();
+    }
+    return lines.map((l) => l.trim()).filter(Boolean);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function extractConversationId(res: any): string | undefined {
+  if (!res || typeof res !== 'object') return undefined;
+  const candidate =
+    res.conversationId ??
+    res.conversation_id ??
+    res.response?.conversationId ??
+    res.response?.conversation_id ??
+    res.response?.newConversation?.conversationId ??
+    res.response?.new_conversation?.conversation_id;
+  return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : undefined;
+}
+
 /**
  * 3-Tier AI Agent Bridge for Code Compass Multiplayer Rooms:
  * 1. Antigravity live conversation via `agentapi send-message` + `transcript.jsonl` tailing
@@ -128,17 +211,40 @@ export class AgentBridge {
   private readonly deps: ResolvedAgentBridgeDeps;
   private conversationId?: string;
   private activeTailTimer: ReturnType<typeof setInterval> | null = null;
+  private activityMonitorTimer: ReturnType<typeof setInterval> | null = null;
   private tailGeneration = 0;
 
   constructor(deps: AgentBridgeDeps = {}, initialConversationId?: string) {
+    const defaultTranscriptDir = process.env.ANTIGRAVITY_APP_DATA_DIR
+      ? path.join(process.env.ANTIGRAVITY_APP_DATA_DIR, 'brain')
+      : path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+
+    const defaultResolveProjectId = async (convId: string): Promise<string | undefined> => {
+      if (deps.execAgentApi) {
+        return undefined;
+      }
+      try {
+        const data = await getConversationMetadata(convId);
+        const metaEvent =
+          data?.response?.conversationMetadata || data?.response?.conversation_metadata;
+        const meta = metaEvent?.metadata;
+        const resolved = meta?.projectId || meta?.project_id;
+        return typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+
     this.deps = {
-      execAgentApi: deps.execAgentApi ?? ((args) => execAgentApi(args)),
+      execAgentApi: deps.execAgentApi ?? ((args, projectId) => execAgentApi(args, projectId)),
       isAgentAvailable: deps.isAgentAvailable ?? isAntigravityAgentAvailable,
       generateText: deps.generateText ?? ((sys, prompt) => generateText(sys, prompt)),
       isGeminiConfigured: deps.isGeminiConfigured ?? isAIConfigured,
-      transcriptBaseDir: deps.transcriptBaseDir ?? path.join(os.homedir(), '.gemini', 'antigravity', 'brain'),
+      resolveProjectId: deps.resolveProjectId ?? defaultResolveProjectId,
+      transcriptBaseDir: deps.transcriptBaseDir ?? defaultTranscriptDir,
       tailIntervalMs: deps.tailIntervalMs ?? DEFAULT_TAIL_INTERVAL_MS,
-      tailTimeoutMs: deps.tailTimeoutMs ?? DEFAULT_TAIL_TIMEOUT_MS
+      tailTimeoutMs: deps.tailTimeoutMs ?? DEFAULT_TAIL_TIMEOUT_MS,
+      activityStaleMs: deps.activityStaleMs ?? DEFAULT_ACTIVITY_STALE_MS
     };
     this.setConversationId(initialConversationId);
   }
@@ -153,7 +259,7 @@ export class AgentBridge {
   }
 
   public detectMode(): AgentBridgeMode {
-    if (this.conversationId && this.deps.isAgentAvailable()) {
+    if (this.deps.isAgentAvailable()) {
       return 'antigravity';
     }
     if (this.deps.isGeminiConfigured()) {
@@ -207,50 +313,114 @@ export class AgentBridge {
     formattedPrompt: string,
     input: DispatchPromptInput
   ): Promise<void> {
-    const convId = this.conversationId;
-    if (!convId) {
-      input.onStatus('idle', 'mcp');
-      return;
-    }
-
     this.stopTailing();
     const generation = ++this.tailGeneration;
     input.onStatus('thinking', 'antigravity');
 
-    const transcriptPath = path.join(
-      this.deps.transcriptBaseDir,
-      convId,
-      '.system_generated',
-      'logs',
-      'transcript.jsonl'
-    );
+    const getTranscriptPath = (convId: string) =>
+      path.join(
+        this.deps.transcriptBaseDir,
+        convId,
+        '.system_generated',
+        'logs',
+        'transcript.jsonl'
+      );
 
-    let offset = 0;
-    try {
-      if (fs.existsSync(transcriptPath)) {
-        offset = fs.statSync(transcriptPath).size;
+    const invoke = async (args: string[], projectId?: string): Promise<any> => {
+      const res = await this.deps.execAgentApi(args, projectId);
+      if (res === null) {
+        throw new Error('agentapi returned no result');
       }
-    } catch {
-      offset = 0;
+      if (res && typeof res === 'object' && typeof res.error === 'string' && res.error.trim()) {
+        throw new Error(res.error.trim());
+      }
+      return res;
+    };
+
+    const existingConvId = this.conversationId;
+    if (existingConvId) {
+      const transcriptPath = getTranscriptPath(existingConvId);
+
+      let offset = 0;
+      try {
+        if (fs.existsSync(transcriptPath)) {
+          offset = fs.statSync(transcriptPath).size;
+        }
+      } catch {
+        offset = 0;
+      }
+
+      let projectId: string | undefined;
+      try {
+        projectId = await this.deps.resolveProjectId(existingConvId);
+      } catch {
+        projectId = undefined;
+      }
+
+      try {
+        try {
+          await invoke(['send-message', '--as-user', existingConvId, formattedPrompt], projectId);
+        } catch (asUserErr: any) {
+          const msg = String(asUserErr?.message || asUserErr || '').toLowerCase();
+          if (msg.includes('as-user') || msg.includes('unknown flag') || msg.includes('sidecar')) {
+            await invoke(['send-message', existingConvId, formattedPrompt], projectId);
+          } else {
+            throw asUserErr;
+          }
+        }
+      } catch (err: any) {
+        input.onOutput(
+          `Failed to send prompt to Antigravity agent: ${err?.message || 'agentapi returned no result'}`,
+          true
+        );
+        input.onStatus('idle', 'antigravity');
+        return;
+      }
+
+      // If disposed or superseded while execAgentApi was running, do not start a stale tailer.
+      if (generation !== this.tailGeneration) {
+        return;
+      }
+
+      this.startTailing(transcriptPath, offset, generation, input);
+      return;
     }
 
+    let createdConvId: string | undefined;
     try {
-      await this.deps.execAgentApi(['send-message', '--conversation-id', convId, formattedPrompt]);
+      const res = await invoke([
+        'new-conversation',
+        '--title',
+        `Multiplayer: ${input.workspaceName}`,
+        formattedPrompt
+      ]);
+      createdConvId = extractConversationId(res);
     } catch (err: any) {
       input.onOutput(
-        `Failed to send prompt to Antigravity agent: ${err?.message || String(err)}`,
+        `Failed to start Antigravity conversation: ${err?.message || 'agentapi returned no result'}`,
         true
       );
       input.onStatus('idle', 'antigravity');
       return;
     }
 
+    if (!createdConvId) {
+      input.onOutput(
+        'Failed to start Antigravity conversation: no conversationId returned.',
+        true
+      );
+      input.onStatus('idle', 'antigravity');
+      return;
+    }
+
+    this.conversationId = createdConvId;
+
     // If disposed or superseded while execAgentApi was running, do not start a stale tailer.
     if (generation !== this.tailGeneration) {
       return;
     }
 
-    this.startTailing(transcriptPath, offset, generation, input);
+    this.startTailing(getTranscriptPath(createdConvId), 0, generation, input);
   }
 
   private startTailing(
@@ -262,6 +432,7 @@ export class AgentBridge {
     let offset = initialOffset;
     let remainder = '';
     const startedAt = Date.now();
+    let lastActivityAt = startedAt;
 
     const finish = (emitTimeoutNotice: boolean) => {
       this.stopTailing();
@@ -286,6 +457,7 @@ export class AgentBridge {
           offset = nextOffset;
 
           if (chunk) {
+            lastActivityAt = Date.now();
             const combined = remainder + chunk;
             const lines = combined.split(/\r?\n/);
             remainder = '';
@@ -320,7 +492,11 @@ export class AgentBridge {
         // Ignore transient file read errors during concurrent writes
       }
 
-      if (Date.now() - startedAt >= this.deps.tailTimeoutMs) {
+      const now = Date.now();
+      if (
+        now - lastActivityAt >= this.deps.tailTimeoutMs ||
+        now - startedAt >= this.deps.tailTimeoutMs * 4
+      ) {
         finish(true);
       }
     };
@@ -361,6 +537,162 @@ export class AgentBridge {
     }
   }
 
+  /**
+   * Passively monitors the linked Antigravity conversation's `transcript.jsonl`
+   * so remote guests see live `thinking` / `idle` status even when the Host chats
+   * directly with the AI in Antigravity's main IDE pane.
+   */
+  public startActivityMonitor(
+    onStatus: (status: AgentStatus, mode: AgentBridgeMode) => void
+  ): void {
+    this.stopActivityMonitor();
+    if (!this.deps.isAgentAvailable()) {
+      return;
+    }
+
+    let monitoredConvId: string | undefined;
+    let offset = 0;
+    let remainder = '';
+    let currentStatus: AgentStatus = 'idle';
+    let lastActiveAt = 0;
+
+    const getTranscriptPath = (convId: string) =>
+      path.join(
+        this.deps.transcriptBaseDir,
+        convId,
+        '.system_generated',
+        'logs',
+        'transcript.jsonl'
+      );
+
+    const setStatusIfChanged = (next: AgentStatus) => {
+      if (next !== currentStatus) {
+        currentStatus = next;
+        onStatus(next, 'antigravity');
+      }
+    };
+
+    const syncToConversation = (convId: string) => {
+      monitoredConvId = convId;
+      remainder = '';
+      offset = 0;
+      const transcriptPath = getTranscriptPath(convId);
+      try {
+        if (!fs.existsSync(transcriptPath)) return;
+        const stat = fs.statSync(transcriptPath);
+        offset = stat.size;
+        const tailLines = readTailLines(transcriptPath);
+        for (let i = tailLines.length - 1; i >= 0; i -= 1) {
+          try {
+            const entry = JSON.parse(tailLines[i]);
+            const detected = classifyTranscriptActivity(entry);
+            if (detected !== null) {
+              if (detected === 'thinking' && Date.now() - stat.mtimeMs < this.deps.activityStaleMs) {
+                lastActiveAt = stat.mtimeMs;
+                setStatusIfChanged('thinking');
+              } else {
+                setStatusIfChanged('idle');
+              }
+              break;
+            }
+          } catch {
+            // Skip malformed line
+          }
+        }
+      } catch {
+        // Ignore transient read errors
+      }
+    };
+
+    const tick = () => {
+      const convId = this.conversationId;
+      if (!convId) return;
+
+      const transcriptPath = getTranscriptPath(convId);
+
+      // While an active Multiplayer prompt dispatch is tailing, let it own status updates
+      // and keep our offset synced so we don't replay its lines afterward.
+      if (this.activeTailTimer) {
+        monitoredConvId = convId;
+        remainder = '';
+        try {
+          if (fs.existsSync(transcriptPath)) {
+            offset = fs.statSync(transcriptPath).size;
+          }
+        } catch {
+          // Ignore
+        }
+        currentStatus = 'thinking';
+        lastActiveAt = Date.now();
+        return;
+      }
+
+      if (convId !== monitoredConvId) {
+        syncToConversation(convId);
+        return;
+      }
+
+      try {
+        if (fs.existsSync(transcriptPath)) {
+          const { chunk, nextOffset } = readAppendedBytes(transcriptPath, offset);
+          offset = nextOffset;
+
+          if (chunk) {
+            const combined = remainder + chunk;
+            const lines = combined.split(/\r?\n/);
+            remainder = '';
+            let nextState: AgentStatus | null = null;
+
+            for (let i = 0; i < lines.length; i += 1) {
+              const line = lines[i].trim();
+              if (!line) continue;
+              try {
+                const entry = JSON.parse(line);
+                const detected = classifyTranscriptActivity(entry);
+                if (detected !== null) {
+                  nextState = detected;
+                }
+              } catch {
+                if (i === lines.length - 1) {
+                  remainder = lines[i];
+                }
+              }
+            }
+
+            if (nextState === 'thinking') {
+              lastActiveAt = Date.now();
+              setStatusIfChanged('thinking');
+            } else if (nextState === 'idle') {
+              setStatusIfChanged('idle');
+            }
+          }
+        }
+      } catch {
+        // Ignore transient read errors
+      }
+
+      if (currentStatus === 'thinking' && Date.now() - lastActiveAt >= this.deps.activityStaleMs) {
+        setStatusIfChanged('idle');
+      }
+    };
+
+    if (this.conversationId) {
+      syncToConversation(this.conversationId);
+    }
+
+    this.activityMonitorTimer = setInterval(tick, this.deps.tailIntervalMs);
+    if (typeof this.activityMonitorTimer.unref === 'function') {
+      this.activityMonitorTimer.unref();
+    }
+  }
+
+  public stopActivityMonitor(): void {
+    if (this.activityMonitorTimer) {
+      clearInterval(this.activityMonitorTimer);
+      this.activityMonitorTimer = null;
+    }
+  }
+
   private stopTailing(): void {
     if (this.activeTailTimer) {
       clearInterval(this.activeTailTimer);
@@ -371,5 +703,6 @@ export class AgentBridge {
   public dispose(): void {
     this.tailGeneration++;
     this.stopTailing();
+    this.stopActivityMonitor();
   }
 }

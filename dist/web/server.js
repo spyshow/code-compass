@@ -160,34 +160,42 @@ export class WebDashboardServer {
                     const body = await parseBody();
                     const convId = body.conversationId || url.searchParams.get('conversationId');
                     const args = ['send-message'];
+                    if (body.title)
+                        args.push('--title', String(body.title));
+                    if (body.asUser)
+                        args.push('--as-user');
                     if (convId)
-                        args.push('--conversation-id', String(convId));
-                    if (body.wait)
-                        args.push('--wait');
+                        args.push(String(convId));
                     if (typeof body.message === 'string')
                         args.push(body.message);
-                    const resp = await execAgentApi(args);
-                    sendJson(200, resp || { error: 'agentapi unavailable' });
+                    try {
+                        const resp = await execAgentApi(args, typeof body.projectId === 'string' ? body.projectId : undefined);
+                        sendJson(200, resp);
+                    }
+                    catch (err) {
+                        sendJson(500, { error: err?.message || 'agentapi unavailable' });
+                    }
                     return;
                 }
                 // Bridge: /_sidecar/new-conversation
                 if (url.pathname === '/_sidecar/new-conversation' && method === 'POST') {
                     const body = await parseBody();
                     const args = ['new-conversation'];
-                    if (Array.isArray(body.workspaces)) {
-                        for (const ws of body.workspaces) {
-                            if (ws)
-                                args.push('--workspace', String(ws));
-                        }
-                    }
-                    if (body.wait)
-                        args.push('--wait');
-                    if (body.agentMode)
-                        args.push('--agent-mode', String(body.agentMode));
+                    if (body.model)
+                        args.push('--model', String(body.model));
+                    if (body.title)
+                        args.push('--title', String(body.title));
+                    if (body.profile)
+                        args.push('--profile', String(body.profile));
                     if (typeof body.message === 'string')
                         args.push(body.message);
-                    const resp = await execAgentApi(args);
-                    sendJson(200, resp || { error: 'agentapi unavailable' });
+                    try {
+                        const resp = await execAgentApi(args, typeof body.projectId === 'string' ? body.projectId : undefined);
+                        sendJson(200, resp);
+                    }
+                    catch (err) {
+                        sendJson(500, { error: err?.message || 'agentapi unavailable' });
+                    }
                     return;
                 }
                 // Workspace management endpoints

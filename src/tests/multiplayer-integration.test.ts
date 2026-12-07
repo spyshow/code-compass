@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as vm from 'node:vm';
 import { GuestServer } from '../modules/multiplayer/guest-server.js';
 import { MultiplayerModule } from '../modules/multiplayer/index.js';
 import { ModuleRegistry } from '../modules/registry.js';
@@ -160,7 +161,15 @@ test('GuestServer isolates host routes (404), enforces auth/file security, and r
     getCompassContext: async () => ({
       prompts: [{ id: 'p1', title: 'Review', category: 'Code', description: 'desc', template: 'tmpl' }],
       roadmapFeatures: [],
-      ideationFindings: []
+      ideationFindings: [],
+      slashCommands: [
+        {
+          command: 'security-auditor',
+          label: 'Security Auditor',
+          kind: 'skill',
+          description: 'Audit code for security vulnerabilities'
+        }
+      ]
     })
   });
 
@@ -176,9 +185,11 @@ test('GuestServer isolates host routes (404), enforces auth/file security, and r
       assert.strictEqual(res.status, 404, `Expected 404 on guest port for ${hostRoute}`);
     }
 
-    // 2. Unauthenticated /room/snapshot MUST return 401
+    // 2. Unauthenticated /room/snapshot and /room/commands MUST return 401
     const unauthRes = await fetch(baseUrl + '/room/snapshot');
     assert.strictEqual(unauthRes.status, 401);
+    const unauthCmdsRes = await fetch(baseUrl + '/room/commands');
+    assert.strictEqual(unauthCmdsRes.status, 401);
 
     // 3. Join as editor
     const joinRes = await fetch(baseUrl + '/room/join', {
@@ -191,8 +202,13 @@ test('GuestServer isolates host routes (404), enforces auth/file security, and r
     assert.ok(joined.sessionToken);
     assert.strictEqual(joined.role, 'editor');
 
-    // 4. Safe read-only files & security blocks
+    // 4. Safe read-only files, slash commands catalog & security blocks
     const authHeaders = { Authorization: `Bearer ${joined.sessionToken}` };
+    const cmdsRes = await fetch(baseUrl + '/room/commands', { headers: authHeaders });
+    assert.strictEqual(cmdsRes.status, 200);
+    const cmdsJson = (await cmdsRes.json()) as any;
+    assert.ok(Array.isArray(cmdsJson.commands));
+    assert.ok(cmdsJson.commands.some((c: any) => c.command === 'security-auditor' && c.kind === 'skill'));
     const filesRes = await fetch(baseUrl + '/room/files', { headers: authHeaders });
     assert.strictEqual(filesRes.status, 200);
     const filesJson = (await filesRes.json()) as any;
@@ -322,4 +338,125 @@ test('ModuleRegistry exposes 28 tools and MultiplayerModule handles MCP tools an
     await mod.stopSession();
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
+});
+
+test('MultiplayerModule expands slash commands before dispatching to AgentBridge', async () => {
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-mp-slash-mod-'));
+  const sentArgs: string[][] = [];
+
+  const mod = new MultiplayerModule({
+    defaultGuestPort: 0,
+    getCompassContext: async () => ({
+      prompts: [],
+      roadmapFeatures: [],
+      ideationFindings: [],
+      slashCommands: [
+        {
+          command: 'security-auditor',
+          label: 'Security Auditor',
+          kind: 'skill',
+          description: 'Audit code for security vulnerabilities'
+        }
+      ]
+    }),
+    agentBridgeDeps: {
+      isAgentAvailable: () => true,
+      isGeminiConfigured: () => false,
+      execAgentApi: async (args) => {
+        sentArgs.push(args);
+        return { ok: true };
+      },
+      transcriptBaseDir: repoDir,
+      tailIntervalMs: 25,
+      tailTimeoutMs: 200
+    }
+  });
+
+  try {
+    await mod.startSession({
+      workspacePath: repoDir,
+      port: 0,
+      hostName: 'HostDev',
+      conversationId: 'conv-slash-1',
+      requireHostApproval: false
+    });
+
+    // Dispatch through GuestServer WS as an editor with approval off
+    const status = mod.getHostStatus();
+    const joinRes = await fetch(`http://127.0.0.1:${status.guestPort}/room/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inviteToken: status.editToken, displayName: 'RemoteDev' })
+    });
+    const joined = (await joinRes.json()) as any;
+
+    const wsClient = new SimpleTestWsClient(status.guestPort!, joined.sessionToken);
+    await wsClient.connect();
+    await wsClient.nextEvent((e) => e.type === 'room:snapshot');
+    wsClient.sendJson({ type: 'prompt:submit', payload: { prompt: '/security-auditor check auth' } });
+
+    const deadline = Date.now() + 2000;
+    while (sentArgs.length === 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+
+    wsClient.destroy();
+    assert.strictEqual(sentArgs.length, 1);
+    const dispatchedPrompt = sentArgs[0][sentArgs[0].length - 1];
+    assert.ok(dispatchedPrompt.includes('[Multiplayer • @RemoteDev]'));
+    assert.ok(dispatchedPrompt.includes('[Skill: security-auditor]'));
+    assert.ok(dispatchedPrompt.includes('check auth'));
+  } finally {
+    await mod.stopSession();
+    fs.rmSync(repoDir, { recursive: true, force: true });
+  }
+});
+
+test('multiplayer-guest.js renderSafeMessageBody formats Markdown safely and prevents XSS', () => {
+  const guestJsPath = path.resolve(process.cwd(), 'src', 'web', 'public', 'multiplayer-guest.js');
+  const source = fs.readFileSync(guestJsPath, 'utf8');
+
+  const escapeStart = source.indexOf('function escapeHtml(value)');
+  const escapeEnd = source.indexOf('function formatTime(isoStr)');
+  const renderStart = source.indexOf('function formatInlineMarkdown(rawText)');
+  const renderEnd = source.indexOf('function renderAttachmentsHtml(attachments)');
+  assert.ok(escapeStart > 0 && escapeEnd > escapeStart);
+  assert.ok(renderStart > 0 && renderEnd > renderStart);
+
+  const snippet =
+    source.slice(escapeStart, escapeEnd) +
+    '\n' +
+    source.slice(renderStart, renderEnd) +
+    '\n({ renderSafeMessageBody })';
+
+  const ctx = vm.createContext({});
+  const { renderSafeMessageBody } = vm.runInContext(snippet, ctx);
+
+  const sample = [
+    '**Short answer:** Not *yet*, **but yes**!',
+    '',
+    '### What works right now',
+    '- Use `security-auditor` on [guest-server.ts](file:///d:/repo/guest-server.ts)',
+    '- Visit [Docs](https://example.com/docs)',
+    '1. First item',
+    '2. Second item',
+    '',
+    '```ts',
+    'const x = 1 < 2;',
+    '```',
+    '',
+    '<script>alert(1)</script> [bad](javascript:alert(1))'
+  ].join('\n');
+
+  const html = renderSafeMessageBody(sample);
+  assert.ok(html.includes('<strong>Short answer:</strong>'));
+  assert.ok(html.includes('<em>yet</em>'));
+  assert.ok(html.includes('<h5 class="msg-heading msg-h3">What works right now</h5>'));
+  assert.ok(html.includes('<ul class="msg-list"><li>Use <code class="msg-inline-code">security-auditor</code> on <code class="msg-file-ref" title="file:///d:/repo/guest-server.ts">guest-server.ts</code></li>'));
+  assert.ok(html.includes('<a class="msg-link" href="https://example.com/docs" target="_blank" rel="noopener noreferrer">Docs</a>'));
+  assert.ok(html.includes('<ol class="msg-list msg-list-ordered"><li>First item</li><li>Second item</li></ol>'));
+  assert.ok(html.includes('<pre class="msg-code-block"><code>const x = 1 &lt; 2;</code></pre>'));
+  assert.ok(!html.includes('<script>'), 'raw script tags must be escaped');
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!html.includes('href="javascript:'), 'javascript: URLs must not become clickable anchors');
 });

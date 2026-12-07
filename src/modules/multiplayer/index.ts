@@ -4,6 +4,7 @@ import { getActiveWorkspace, normalizeWorkspacePath } from '../workspace.js';
 import { AgentBridge, type AgentBridgeDeps } from './agent-bridge.js';
 import { DEFAULT_GUEST_PORT, GuestServer } from './guest-server.js';
 import { RoomError, RoomService } from './room-service.js';
+import { expandSlashCommandPrompt } from './slash-catalog.js';
 import { createMultiplayerToolHandler, createMultiplayerTools } from './tools.js';
 import { TunnelManager, getLanUrls } from './tunnel-manager.js';
 import type {
@@ -87,16 +88,31 @@ export class MultiplayerModule implements PluginModule {
 
     const pinnedWorkspace = normalizeWorkspacePath(opts.workspacePath || getActiveWorkspace());
     const workspaceReader = new WorkspaceReader(pinnedWorkspace);
-    const agentBridge = new AgentBridge(this.agentBridgeDeps, opts.conversationId);
+    const agentBridge = new AgentBridge(
+      this.agentBridgeDeps,
+      opts.conversationId || process.env.ANTIGRAVITY_CONVERSATION_ID
+    );
     const initialMode = agentBridge.detectMode();
 
     const roomService = new RoomService({
       workspacePath: pinnedWorkspace,
       agentMode: initialMode,
       onDispatchPrompt: async (req) => {
+        let promptToDispatch = req.prompt;
+        if (req.prompt.trimStart().startsWith('/')) {
+          try {
+            const context = await this.getCompassContextProvider(pinnedWorkspace);
+            const commands = context?.slashCommands || [];
+            if (commands.length > 0) {
+              promptToDispatch = expandSlashCommandPrompt(req.prompt, commands).expanded;
+            }
+          } catch {
+            // Never block prompt dispatch if slash catalog lookup fails
+          }
+        }
         await agentBridge.dispatchPrompt({
           authorName: req.authorName,
-          prompt: req.prompt,
+          prompt: promptToDispatch,
           attachments: req.attachments,
           recentMessages: roomService.getMessages(15),
           workspaceName: path.basename(pinnedWorkspace) || 'Workspace',
@@ -138,6 +154,10 @@ export class MultiplayerModule implements PluginModule {
     workspaceReader.startWatcher((diff) => {
       roomService.updateDiffSummary(diff);
     }, 2000);
+
+    agentBridge.startActivityMonitor((status, mode) => {
+      roomService.updateAgentStatus(status, mode);
+    });
 
     roomService.updateTunnelInfo(this.tunnelManager.getInfo(guestPort));
     this.ensureShutdownHooks();

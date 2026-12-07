@@ -2242,6 +2242,124 @@ Inspect the referenced files, implement the recommended solution adhering to pro
     });
   }
 
+  function formatMpInlineMarkdown(rawText) {
+    const str = String(rawText || '');
+    const codeTokens = [];
+    const withCodeTokens = str.replace(/`([^`\n]+)`/g, (_m, inner) => {
+      const idx = codeTokens.length;
+      codeTokens.push(`<code class="msg-inline-code">${escapeHtml(inner)}</code>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+
+    const linkTokens = [];
+    const withLinkTokens = withCodeTokens.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label, href) => {
+      const idx = linkTokens.length;
+      const cleanHref = String(href || '').trim();
+      if (/^https?:\/\//i.test(cleanHref)) {
+        linkTokens.push(
+          `<a class="msg-link" href="${escapeHtml(cleanHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`
+        );
+      } else {
+        linkTokens.push(`<code class="msg-file-ref" title="${escapeHtml(cleanHref)}">${escapeHtml(label)}</code>`);
+      }
+      return `\u0000LINK${idx}\u0000`;
+    });
+
+    let html = escapeHtml(withLinkTokens);
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    html = html.replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
+    html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    html = html.replace(/\u0000LINK(\d+)\u0000/g, (_m, idx) => linkTokens[Number(idx)] || '');
+    html = html.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx) => codeTokens[Number(idx)] || '');
+    return html;
+  }
+
+  function renderMpMarkdownSegment(segment) {
+    const lines = String(segment || '').replace(/\r\n/g, '\n').split('\n');
+    let out = '';
+    let i = 0;
+
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) { i += 1; continue; }
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        out += '<hr class="msg-hr">';
+        i += 1;
+        continue;
+      }
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const tag = `h${Math.min(level + 2, 6)}`;
+        out += `<${tag} class="msg-heading msg-h${level}">${formatMpInlineMarkdown(headingMatch[2])}</${tag}>`;
+        i += 1;
+        continue;
+      }
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+          quoteLines.push(formatMpInlineMarkdown(lines[i].trim().replace(/^>\s?/, '')));
+          i += 1;
+        }
+        out += `<blockquote class="msg-quote">${quoteLines.join('<br>')}</blockquote>`;
+        continue;
+      }
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatMpInlineMarkdown(lines[i].trim().replace(/^[-*]\s+/, ''))}</li>`);
+          i += 1;
+        }
+        out += `<ul class="msg-list">${items.join('')}</ul>`;
+        continue;
+      }
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatMpInlineMarkdown(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
+          i += 1;
+        }
+        out += `<ol class="msg-list msg-list-ordered">${items.join('')}</ol>`;
+        continue;
+      }
+      const paraLines = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (!cur || /^(?:-{3,}|\*{3,}|_{3,})$/.test(cur) || /^(#{1,4})\s+/.test(cur) || /^>\s?/.test(cur) || /^[-*]\s+/.test(cur) || /^\d+\.\s+/.test(cur)) {
+          break;
+        }
+        paraLines.push(formatMpInlineMarkdown(lines[i]));
+        i += 1;
+      }
+      if (paraLines.length > 0) {
+        out += `<p class="msg-para">${paraLines.join('<br>')}</p>`;
+      }
+    }
+    return out;
+  }
+
+  function renderMpMessageBody(content) {
+    const raw = String(content || '');
+    if (!raw) return '';
+    const parts = raw.split(/```/);
+    let out = '';
+    for (let i = 0; i < parts.length; i += 1) {
+      if (i % 2 === 1) {
+        let code = parts[i];
+        const firstNewline = code.indexOf('\n');
+        if (firstNewline !== -1 && /^[a-zA-Z0-9_+-]{1,20}$/.test(code.slice(0, firstNewline).trim())) {
+          code = code.slice(firstNewline + 1);
+        }
+        out += `<pre class="msg-code-block"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`;
+      } else if (parts[i]) {
+        const segmentHtml = renderMpMarkdownSegment(parts[i]);
+        if (segmentHtml) out += `<div class="msg-text-segment">${segmentHtml}</div>`;
+      }
+    }
+    return out;
+  }
+
   function renderMpMessages() {
     if (!mpMessagesFeed || !mpHostState?.snapshot) return;
     const msgs = mpHostState.snapshot.messages || [];
@@ -2256,13 +2374,14 @@ Inspect the referenced files, implement the recommended solution adhering to pro
       const attHtml = Array.isArray(m.attachments) && m.attachments.length > 0
         ? `<div class="mp-muted-mono" style="margin-top:4px;">📎 ${m.attachments.map(a => escapeHtml(`${a.source}: ${a.title}`)).join(' • ')}</div>`
         : '';
+      const bodyHtml = m.kind === 'system' ? escapeHtml(m.content) : renderMpMessageBody(m.content);
       return `
         <div class="mp-msg ${kindClass}">
           <div class="mp-msg-header">
             <span><strong>${escapeHtml(m.authorName)}</strong> (${escapeHtml(m.kind)})</span>
             <span>${escapeHtml(time)}</span>
           </div>
-          <div class="mp-msg-body">${escapeHtml(m.content)}${attHtml}</div>
+          <div class="mp-msg-body">${bodyHtml}${attHtml}</div>
         </div>
       `;
     }).join('');

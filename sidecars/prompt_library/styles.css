@@ -2137,9 +2137,82 @@ input:focus, textarea:focus {
 }
 
 .mp-msg-body {
-  white-space: pre-wrap;
   word-break: break-word;
+  line-height: 1.5;
   color: #e6edf3;
+}
+
+.mp-msg-body .msg-text-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mp-msg-body .msg-para {
+  margin: 0;
+}
+
+.mp-msg-body .msg-heading {
+  margin: 3px 0 1px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-size: 0.84rem;
+}
+
+.mp-msg-body .msg-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-msg-body .msg-inline-code,
+.mp-msg-body .msg-file-ref {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.76rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.mp-msg-body .msg-file-ref {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.26);
+}
+
+.mp-msg-body .msg-code-block {
+  margin: 5px 0;
+  padding: 8px 10px;
+  background: #0d1117;
+  border: 1px solid var(--border-color, #30363d);
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  overflow-x: auto;
+  color: #e6edf3;
+}
+
+.mp-msg-body .msg-link {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+.mp-msg-body .msg-quote {
+  margin: 2px 0;
+  padding: 3px 8px;
+  border-left: 3px solid #818cf8;
+  background: rgba(129, 140, 248, 0.08);
+  color: #cbd5e1;
+}
+
+.mp-msg-body .msg-hr {
+  border: none;
+  border-top: 1px solid var(--border-color, #30363d);
+  margin: 4px 0;
 }
 
 .mp-composer-modes {

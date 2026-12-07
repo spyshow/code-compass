@@ -137,10 +137,6 @@
           <span id="connection-text">Disconnected</span>
         </span>
         <span id="role-pill" class="status-pill role-viewer" title="Your room permission">Can view</span>
-        <span id="agent-pill" class="status-pill agent-idle" title="AI Agent status">
-          <span class="agent-dot" aria-hidden="true"></span>
-          <span id="agent-status-text">Idle</span>
-        </span>
         <button type="button" id="leave-btn" class="btn btn-danger btn-sm">Leave</button>
       </div>
     </header>
@@ -182,6 +178,22 @@
 
         <!-- Composer -->
         <div id="composer-area" class="composer-area">
+          <div id="slash-palette" class="slash-palette hidden" role="listbox" aria-label="Slash commands and skills">
+            <div class="slash-palette-header">
+              <div class="slash-palette-tabs" role="tablist">
+                <button type="button" class="slash-cat-btn active" data-slash-cat="all">All</button>
+                <button type="button" class="slash-cat-btn" data-slash-cat="action">Actions</button>
+                <button type="button" class="slash-cat-btn" data-slash-cat="skill">Skills</button>
+                <button type="button" class="slash-cat-btn" data-slash-cat="agency">Agency</button>
+                <button type="button" class="slash-cat-btn" data-slash-cat="workflow">Workflows</button>
+                <button type="button" class="slash-cat-btn" data-slash-cat="prompt">Prompts</button>
+              </div>
+              <span id="slash-palette-count" class="slash-palette-count">0</span>
+            </div>
+            <div id="slash-palette-list" class="slash-palette-list"></div>
+            <div class="slash-palette-footer">&#8593;&#8595; navigate &middot; Tab/Enter select &middot; Esc close</div>
+          </div>
+
           <div id="composer-notice" class="composer-notice hidden"></div>
 
           <div id="composer-attachments" class="composer-attachments hidden"></div>
@@ -202,14 +214,28 @@
               </button>
             </div>
 
-            <button
-              type="button"
-              id="attach-context-btn"
-              class="btn btn-secondary btn-xs"
-              title="Attach Prompts, Roadmap features, or Ideation findings"
-            >
-              + Attach Context
-            </button>
+            <div class="composer-toolbar-actions">
+              <span id="agent-pill" class="status-pill agent-idle" title="AI Agent status" aria-live="polite">
+                <span class="agent-dot" aria-hidden="true"></span>
+                <span id="agent-status-text">AI Idle</span>
+              </span>
+              <button
+                type="button"
+                id="slash-trigger-btn"
+                class="btn btn-secondary btn-xs"
+                title="Browse / slash commands, skills, and prompts"
+              >
+                / Skills
+              </button>
+              <button
+                type="button"
+                id="attach-context-btn"
+                class="btn btn-secondary btn-xs"
+                title="Attach Prompts, Roadmap features, or Ideation findings"
+              >
+                + Attach Context
+              </button>
+            </div>
           </div>
 
           <div class="composer-input-row">

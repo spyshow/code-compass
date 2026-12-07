@@ -65,6 +65,7 @@ export declare class RoomService {
     private participants;
     private sessionToParticipant;
     private participantToSession;
+    private participantClientKey;
     private messages;
     private pendingPrompts;
     private agentStatus;
@@ -94,6 +95,8 @@ export declare class RoomService {
     updateSettings(partial: Partial<Pick<RoomSettings, 'requireHostApproval' | 'allowViewerChat'>>): RoomSettings;
     setParticipantRole(participantId: string, role: 'editor' | 'viewer'): Participant;
     kickParticipant(participantId: string, reason?: string): void;
+    leaveRoom(sessionToken: string): boolean;
+    private clearPendingPromptsForParticipant;
     rotateInviteTokens(): {
         editToken: string;
         viewToken: string;

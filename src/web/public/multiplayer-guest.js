@@ -26,9 +26,18 @@
     agentMode: 'antigravity',
     diffSummary: null,
     selectedDiffPath: '__all__',
+    collapsedDiffPaths: new Set(),
     composerMode: 'chat',
     composerAttachments: [],
     compassContext: null,
+    slashCommands: [],
+    slashCommandsLoaded: false,
+    slashCommandsLoading: false,
+    slashPaletteOpen: false,
+    slashOpenedByTyping: false,
+    slashActiveIndex: 0,
+    slashCategory: 'all',
+    slashQuery: '',
     activeContextTab: 'prompts',
     contextSearch: '',
     filesTreeRaw: [],
@@ -86,9 +95,13 @@
     composerAttachments: document.getElementById('composer-attachments'),
     modeChatBtn: document.getElementById('mode-chat-btn'),
     modePromptBtn: document.getElementById('mode-prompt-btn'),
+    slashTriggerBtn: document.getElementById('slash-trigger-btn'),
     attachContextBtn: document.getElementById('attach-context-btn'),
     composerInput: document.getElementById('composer-input'),
     sendBtn: document.getElementById('send-btn'),
+    slashPalette: document.getElementById('slash-palette'),
+    slashPaletteList: document.getElementById('slash-palette-list'),
+    slashPaletteCount: document.getElementById('slash-palette-count'),
 
     subtabDiffsBtn: document.getElementById('subtab-diffs-btn'),
     subtabFilesBtn: document.getElementById('subtab-files-btn'),
@@ -645,6 +658,7 @@
   }
 
   function leaveRoom() {
+    const tokenToLeave = state.sessionToken;
     state.intentionalLeave = true;
     stopTypingImmediately(true);
     if (state.reconnectTimer) {
@@ -652,6 +666,20 @@
       state.reconnectTimer = null;
     }
     clearSavedSession();
+    if (tokenToLeave) {
+      try {
+        fetch('/room/leave?session=' + encodeURIComponent(tokenToLeave), {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + tokenToLeave,
+            'X-Room-Session': tokenToLeave
+          },
+          keepalive: true
+        }).catch(function () {});
+      } catch {
+        // Ignore network errors during leave
+      }
+    }
     if (state.ws) {
       try {
         state.ws.close(1000, 'Left room');
@@ -700,6 +728,10 @@
     updateComposerPermissions();
     renderComposerAttachments();
     renderDiffs();
+
+    if (!state.slashCommandsLoaded && !state.slashCommandsLoading && state.sessionToken) {
+      loadSlashCommands();
+    }
   }
 
   function syncSelfFromParticipants() {
@@ -730,7 +762,7 @@
 
     const isThinking = state.agentStatus === 'thinking';
     dom.agentPill.className = 'status-pill ' + (isThinking ? 'agent-thinking' : 'agent-idle');
-    dom.agentStatusText.textContent = isThinking ? 'Agent thinking...' : 'Idle';
+    dom.agentStatusText.textContent = isThinking ? 'Agent thinking...' : 'AI Idle';
   }
 
   function renderParticipants() {
@@ -787,6 +819,148 @@
     el.scrollTop = el.scrollHeight;
   }
 
+  function formatInlineMarkdown(rawText) {
+    const str = String(rawText || '');
+    const codeTokens = [];
+    const withCodeTokens = str.replace(/`([^`\n]+)`/g, function (_m, inner) {
+      const idx = codeTokens.length;
+      codeTokens.push('<code class="msg-inline-code">' + escapeHtml(inner) + '</code>');
+      return '\u0000CODE' + idx + '\u0000';
+    });
+
+    const linkTokens = [];
+    const withLinkTokens = withCodeTokens.replace(
+      /\[([^\]]+)\]\(([^)\s]+)\)/g,
+      function (_m, label, href) {
+        const idx = linkTokens.length;
+        const cleanHref = String(href || '').trim();
+        if (/^https?:\/\//i.test(cleanHref)) {
+          linkTokens.push(
+            '<a class="msg-link" href="' +
+              escapeHtml(cleanHref) +
+              '" target="_blank" rel="noopener noreferrer">' +
+              escapeHtml(label) +
+              '</a>'
+          );
+        } else {
+          linkTokens.push(
+            '<code class="msg-file-ref" title="' +
+              escapeHtml(cleanHref) +
+              '">' +
+              escapeHtml(label) +
+              '</code>'
+          );
+        }
+        return '\u0000LINK' + idx + '\u0000';
+      }
+    );
+
+    let html = escapeHtml(withLinkTokens);
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+    html = html.replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
+    html = html.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+
+    html = html.replace(/\u0000LINK(\d+)\u0000/g, function (_m, idx) {
+      return linkTokens[Number(idx)] || '';
+    });
+    html = html.replace(/\u0000CODE(\d+)\u0000/g, function (_m, idx) {
+      return codeTokens[Number(idx)] || '';
+    });
+    return html;
+  }
+
+  function renderMarkdownSegment(segment) {
+    const lines = String(segment || '').replace(/\r\n/g, '\n').split('\n');
+    let out = '';
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        out += '<hr class="msg-hr">';
+        i += 1;
+        continue;
+      }
+
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        out +=
+          '<h' +
+          (level + 2 <= 6 ? level + 2 : 6) +
+          ' class="msg-heading msg-h' +
+          level +
+          '">' +
+          formatInlineMarkdown(headingMatch[2]) +
+          '</h' +
+          (level + 2 <= 6 ? level + 2 : 6) +
+          '>';
+        i += 1;
+        continue;
+      }
+
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+          quoteLines.push(formatInlineMarkdown(lines[i].trim().replace(/^>\s?/, '')));
+          i += 1;
+        }
+        out += '<blockquote class="msg-quote">' + quoteLines.join('<br>') + '</blockquote>';
+        continue;
+      }
+
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          items.push('<li>' + formatInlineMarkdown(lines[i].trim().replace(/^[-*]\s+/, '')) + '</li>');
+          i += 1;
+        }
+        out += '<ul class="msg-list">' + items.join('') + '</ul>';
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          items.push('<li>' + formatInlineMarkdown(lines[i].trim().replace(/^\d+\.\s+/, '')) + '</li>');
+          i += 1;
+        }
+        out += '<ol class="msg-list msg-list-ordered">' + items.join('') + '</ol>';
+        continue;
+      }
+
+      const paraLines = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        if (
+          !cur ||
+          /^(?:-{3,}|\*{3,}|_{3,})$/.test(cur) ||
+          /^(#{1,4})\s+/.test(cur) ||
+          /^>\s?/.test(cur) ||
+          /^[-*]\s+/.test(cur) ||
+          /^\d+\.\s+/.test(cur)
+        ) {
+          break;
+        }
+        paraLines.push(formatInlineMarkdown(lines[i]));
+        i += 1;
+      }
+      if (paraLines.length > 0) {
+        out += '<p class="msg-para">' + paraLines.join('<br>') + '</p>';
+      }
+    }
+
+    return out;
+  }
+
   function renderSafeMessageBody(content) {
     const raw = String(content || '');
     if (!raw) return '';
@@ -800,9 +974,12 @@
         if (firstNewline !== -1 && /^[a-zA-Z0-9_+-]{1,20}$/.test(code.slice(0, firstNewline).trim())) {
           code = code.slice(firstNewline + 1);
         }
-        out += '<pre class="msg-code-block"><code>' + escapeHtml(code) + '</code></pre>';
+        out += '<pre class="msg-code-block"><code>' + escapeHtml(code.replace(/\n$/, '')) + '</code></pre>';
       } else if (parts[i]) {
-        out += '<div class="msg-text-segment">' + escapeHtml(parts[i]) + '</div>';
+        const segmentHtml = renderMarkdownSegment(parts[i]);
+        if (segmentHtml) {
+          out += '<div class="msg-text-segment">' + segmentHtml + '</div>';
+        }
       }
     }
     return out;
@@ -948,7 +1125,7 @@
     dom.modePromptBtn.classList.toggle('active', state.composerMode === 'prompt');
     dom.composerInput.placeholder =
       state.composerMode === 'prompt'
-        ? "Ask the Host's AI Agent... (Enter to send, Shift+Enter for newline)"
+        ? "Ask the Host's AI Agent... Type / for skills & commands (Enter to send, Shift+Enter for newline)"
         : 'Write a message to the team... (Enter to send, Shift+Enter for newline)';
     updateComposerPermissions();
   }
@@ -963,10 +1140,21 @@
       ? 'Viewers cannot submit AI prompts (Can view only)'
       : "Send prompt to Host's AI Agent";
 
+    if (dom.slashTriggerBtn) {
+      dom.slashTriggerBtn.disabled = isViewer;
+      dom.slashTriggerBtn.title = isViewer
+        ? 'Only Can-Edit participants can run AI slash commands'
+        : 'Browse / slash commands, skills, and prompts';
+    }
+
     if (isViewer && state.composerMode === 'prompt') {
       state.composerMode = 'chat';
       dom.modeChatBtn.classList.add('active');
       dom.modePromptBtn.classList.remove('active');
+    }
+
+    if (isViewer && state.slashPaletteOpen) {
+      closeSlashPalette();
     }
 
     dom.composerInput.disabled = chatBlocked;
@@ -1080,8 +1268,143 @@
 
     dom.composerInput.value = '';
     state.composerAttachments = [];
+    closeSlashPalette();
     renderComposerAttachments();
     stopTypingImmediately(true);
+  }
+
+  // ========================
+  // Slash Commands & Skills Palette
+  // ========================
+  async function loadSlashCommands() {
+    if (state.slashCommandsLoading || !state.sessionToken) return;
+    state.slashCommandsLoading = true;
+    try {
+      const res = await apiGet('/room/commands');
+      if (res.ok && res.data && Array.isArray(res.data.commands)) {
+        state.slashCommands = res.data.commands;
+        state.slashCommandsLoaded = true;
+      }
+    } catch {
+      // Non-fatal; retry next time palette opens
+    } finally {
+      state.slashCommandsLoading = false;
+      if (state.slashPaletteOpen) {
+        renderSlashPalette();
+      }
+    }
+  }
+
+  function getFilteredSlashCommands() {
+    const cat = state.slashCategory || 'all';
+    const query = (state.slashQuery || '').trim().toLowerCase();
+    const list = (state.slashCommands || []).filter(function (item) {
+      if (cat !== 'all' && item.kind !== cat) return false;
+      if (!query) return true;
+      return (
+        (item.command || '').toLowerCase().includes(query) ||
+        (item.label || '').toLowerCase().includes(query) ||
+        (item.description || '').toLowerCase().includes(query)
+      );
+    });
+
+    if (query) {
+      list.sort(function (a, b) {
+        const aPrefix = (a.command || '').toLowerCase().startsWith(query) ? 0 : 1;
+        const bPrefix = (b.command || '').toLowerCase().startsWith(query) ? 0 : 1;
+        if (aPrefix !== bPrefix) return aPrefix - bPrefix;
+        return (a.command || '').localeCompare(b.command || '');
+      });
+    }
+    return list;
+  }
+
+  function openSlashPalette(query, openedByTyping) {
+    if (!dom.slashPalette) return;
+    state.slashQuery = typeof query === 'string' ? query : '';
+    state.slashOpenedByTyping = Boolean(openedByTyping);
+    state.slashActiveIndex = 0;
+    state.slashPaletteOpen = true;
+    dom.slashPalette.classList.remove('hidden');
+
+    if (!state.slashCommandsLoaded && !state.slashCommandsLoading) {
+      dom.slashPaletteList.innerHTML = '<div class="empty-panel-state">Loading skills &amp; commands...</div>';
+      dom.slashPaletteCount.textContent = '...';
+      loadSlashCommands();
+      return;
+    }
+    renderSlashPalette();
+  }
+
+  function closeSlashPalette() {
+    if (!dom.slashPalette) return;
+    state.slashPaletteOpen = false;
+    state.slashOpenedByTyping = false;
+    dom.slashPalette.classList.add('hidden');
+  }
+
+  function renderSlashPalette() {
+    if (!dom.slashPaletteList || !dom.slashPaletteCount) return;
+    const filtered = getFilteredSlashCommands();
+    dom.slashPaletteCount.textContent = String(filtered.length);
+
+    if (!filtered.length) {
+      dom.slashPaletteList.innerHTML = '<div class="empty-panel-state">No matching skills or commands.</div>';
+      return;
+    }
+
+    const visible = filtered.slice(0, 60);
+    if (state.slashActiveIndex >= visible.length) {
+      state.slashActiveIndex = 0;
+    }
+
+    dom.slashPaletteList.innerHTML = visible
+      .map(function (item, idx) {
+        const activeCls = idx === state.slashActiveIndex ? ' active' : '';
+        return (
+          '<button type="button" class="slash-item' + activeCls + '"' +
+          ' role="option" aria-selected="' + (idx === state.slashActiveIndex ? 'true' : 'false') + '"' +
+          ' data-slash-command="' + escapeHtml(item.command) + '">' +
+          '<div class="slash-item-top">' +
+          '<span class="slash-cmd-name">/' + escapeHtml(item.command) + '</span>' +
+          (item.argHint ? '<span class="slash-arg-hint">' + escapeHtml(item.argHint) + '</span>' : '') +
+          '<span class="slash-kind-badge kind-' + escapeHtml(item.kind) + '">' + escapeHtml(item.kind) + '</span>' +
+          '</div>' +
+          (item.description ? '<div class="slash-item-desc">' + escapeHtml(item.description) + '</div>' : '') +
+          '</button>'
+        );
+      })
+      .join('');
+
+    const activeEl = dom.slashPaletteList.querySelector('.slash-item.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function selectSlashCommand(item) {
+    if (!item) return;
+    if (state.role === 'viewer') {
+      showToast('Only Can-Edit participants can run AI slash commands.', true);
+      closeSlashPalette();
+      return;
+    }
+
+    setComposerMode('prompt');
+
+    if (item.kind === 'prompt' && item.template) {
+      dom.composerInput.value = item.template;
+      showToast('Loaded prompt: ' + (item.label || item.command), false);
+    } else {
+      dom.composerInput.value = '/' + item.command + ' ';
+    }
+
+    closeSlashPalette();
+    dom.composerInput.focus();
+    const len = dom.composerInput.value.length;
+    if (typeof dom.composerInput.setSelectionRange === 'function') {
+      dom.composerInput.setSelectionRange(len, len);
+    }
   }
 
   // ========================
@@ -1228,6 +1551,21 @@
   // ========================
   // Right Pane: Live Diffs
   // ========================
+  function countDiffStats(diffText) {
+    const lines = String(diffText || '').split(/\r?\n/);
+    let adds = 0;
+    let dels = 0;
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (line.startsWith('+') && !line.startsWith('+++')) {
+        adds += 1;
+      } else if (line.startsWith('-') && !line.startsWith('---')) {
+        dels += 1;
+      }
+    }
+    return { adds: adds, dels: dels };
+  }
+
   function colorizeUnifiedDiff(diffText) {
     const lines = String(diffText || '').split(/\r?\n/);
     return lines
@@ -1247,7 +1585,13 @@
       .join('');
   }
 
-  function renderDiffs() {
+  function renderDiffs(options) {
+    const preserveScroll = Boolean(options && options.preserveScroll);
+    const prevViewerEl = preserveScroll ? dom.diffsBody.querySelector('.diff-viewer-scroll') : null;
+    const prevBarEl = preserveScroll ? dom.diffsBody.querySelector('.diff-files-bar') : null;
+    const prevViewerScrollTop = prevViewerEl ? prevViewerEl.scrollTop : 0;
+    const prevBarScrollTop = prevBarEl ? prevBarEl.scrollTop : 0;
+
     const diff = state.diffSummary;
     if (!diff) {
       dom.diffBranchBadge.textContent = 'No branch';
@@ -1289,10 +1633,24 @@
       state.selectedDiffPath = '__all__';
     }
 
+    const isAllMode = state.selectedDiffPath === '__all__';
+    const allCollapsed =
+      isAllMode &&
+      files.length > 1 &&
+      files.every(function (f) { return state.collapsedDiffPaths.has(f.path); });
+
+    const toggleAllPillHtml =
+      isAllMode && files.length > 1
+        ? '<button type="button" class="diff-file-pill diff-action-pill" data-toggle-all-diffs="1">' +
+          (allCollapsed ? 'Expand all' : 'Collapse all') +
+          '</button>'
+        : '';
+
     const pillsHtml =
-      '<button type="button" class="diff-file-pill' + (state.selectedDiffPath === '__all__' ? ' active' : '') + '" data-diff-path="__all__">' +
+      '<button type="button" class="diff-file-pill' + (isAllMode ? ' active' : '') + '" data-diff-path="__all__">' +
       'All files (' + files.length + ')' +
       '</button>' +
+      toggleAllPillHtml +
       files
         .map(function (f) {
           const activeCls = state.selectedDiffPath === f.path ? ' active' : '';
@@ -1307,19 +1665,31 @@
         })
         .join('');
 
-    const visibleFiles =
-      state.selectedDiffPath === '__all__'
-        ? files
-        : files.filter(function (f) { return f.path === state.selectedDiffPath; });
+    const visibleFiles = isAllMode
+      ? files
+      : files.filter(function (f) { return f.path === state.selectedDiffPath; });
 
     const blocksHtml = visibleFiles
       .map(function (f) {
+        const isCollapsed = isAllMode && state.collapsedDiffPaths.has(f.path);
+        const stats = countDiffStats(f.diff);
+        const status = (f.status || 'M').trim();
+        const statusCls = 'status-' + status.charAt(0).toUpperCase();
+        const statsHtml =
+          (stats.adds > 0 ? '<span class="diff-stat-add">+' + stats.adds + '</span>' : '') +
+          (stats.dels > 0 ? '<span class="diff-stat-del">-' + stats.dels + '</span>' : '');
         return (
-          '<div class="diff-file-block">' +
-          '<div class="diff-file-header">' +
-          '<span>' + escapeHtml(f.path) + '</span>' +
-          '<span class="diff-status-tag">' + escapeHtml(f.status || 'M') + '</span>' +
-          '</div>' +
+          '<div class="diff-file-block' + (isCollapsed ? ' is-collapsed' : '') + '">' +
+          '<button type="button" class="diff-file-header" data-toggle-diff="' + escapeHtml(f.path) + '" aria-expanded="' + (!isCollapsed ? 'true' : 'false') + '">' +
+          '<span class="diff-file-title">' +
+          '<span class="diff-file-chevron" aria-hidden="true">' + (isCollapsed ? '▸' : '▾') + '</span>' +
+          '<span class="diff-file-path" title="' + escapeHtml(f.path) + '">' + escapeHtml(f.path) + '</span>' +
+          '</span>' +
+          '<span class="diff-file-meta">' +
+          statsHtml +
+          '<span class="diff-status-tag ' + escapeHtml(statusCls) + '">' + escapeHtml(status) + '</span>' +
+          '</span>' +
+          '</button>' +
           '<div class="diff-code">' +
           (f.diff ? colorizeUnifiedDiff(f.diff) : '<span class="diff-line diff-line-meta">(No textual diff available)</span>') +
           '</div>' +
@@ -1330,7 +1700,14 @@
 
     dom.diffsBody.innerHTML =
       '<div class="diff-files-bar">' + pillsHtml + '</div>' +
-      '<div class="diff-viewer-scroll">' + blocksHtml + '</div>';
+      '<div class="diff-viewer-scroll' + (isAllMode ? ' is-all-files' : '') + '">' + blocksHtml + '</div>';
+
+    if (preserveScroll) {
+      const nextViewerEl = dom.diffsBody.querySelector('.diff-viewer-scroll');
+      const nextBarEl = dom.diffsBody.querySelector('.diff-files-bar');
+      if (nextViewerEl) nextViewerEl.scrollTop = prevViewerScrollTop;
+      if (nextBarEl) nextBarEl.scrollTop = prevBarScrollTop;
+    }
   }
 
   // ========================
@@ -1557,13 +1934,94 @@
     });
     dom.sendBtn.addEventListener('click', submitComposer);
 
+    if (dom.slashTriggerBtn) {
+      dom.slashTriggerBtn.addEventListener('click', function () {
+        if (state.role === 'viewer') {
+          showToast('Only Can-Edit participants can run AI slash commands.', true);
+          return;
+        }
+        if (state.slashPaletteOpen) {
+          closeSlashPalette();
+        } else {
+          openSlashPalette('', false);
+          dom.composerInput.focus();
+        }
+      });
+    }
+
+    if (dom.slashPalette) {
+      const catBtns = dom.slashPalette.querySelectorAll('.slash-cat-btn');
+      for (let i = 0; i < catBtns.length; i += 1) {
+        catBtns[i].addEventListener('click', function (e) {
+          const cat = e.currentTarget.dataset.slashCat || 'all';
+          state.slashCategory = cat;
+          state.slashActiveIndex = 0;
+          for (let j = 0; j < catBtns.length; j += 1) {
+            catBtns[j].classList.toggle('active', catBtns[j].dataset.slashCat === cat);
+          }
+          renderSlashPalette();
+          dom.composerInput.focus();
+        });
+      }
+
+      dom.slashPaletteList.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-slash-command]');
+        if (!btn) return;
+        const cmd = btn.dataset.slashCommand;
+        const item = (state.slashCommands || []).find(function (c) { return c.command === cmd; });
+        selectSlashCommand(item);
+      });
+    }
+
     dom.composerInput.addEventListener('keydown', function (e) {
+      if (state.slashPaletteOpen) {
+        const visible = getFilteredSlashCommands().slice(0, 60);
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (visible.length > 0) {
+            state.slashActiveIndex = (state.slashActiveIndex + 1) % visible.length;
+            renderSlashPalette();
+          }
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (visible.length > 0) {
+            state.slashActiveIndex = (state.slashActiveIndex - 1 + visible.length) % visible.length;
+            renderSlashPalette();
+          }
+          return;
+        }
+        if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
+          if (visible.length > 0) {
+            e.preventDefault();
+            selectSlashCommand(visible[state.slashActiveIndex] || visible[0]);
+            return;
+          }
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSlashPalette();
+          return;
+        }
+      }
+
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         submitComposer();
       }
     });
-    dom.composerInput.addEventListener('input', handleTypingActivity);
+    dom.composerInput.addEventListener('input', function () {
+      handleTypingActivity();
+      if (state.role === 'viewer') return;
+      const val = dom.composerInput.value;
+      const match = val.match(/^\/([^\s]*)$/);
+      if (match) {
+        openSlashPalette(match[1], true);
+      } else if (state.slashPaletteOpen && state.slashOpenedByTyping) {
+        closeSlashPalette();
+      }
+    });
     dom.composerInput.addEventListener('blur', function () {
       stopTypingImmediately(true);
     });
@@ -1624,8 +2082,39 @@
       });
     }
 
-    // Diffs file filter delegation
+    // Diffs file filter & collapse delegation
     dom.diffsBody.addEventListener('click', function (e) {
+      const toggleAllBtn = e.target.closest('[data-toggle-all-diffs]');
+      if (toggleAllBtn) {
+        const files = (state.diffSummary && Array.isArray(state.diffSummary.files))
+          ? state.diffSummary.files
+          : [];
+        const allCollapsed =
+          files.length > 0 &&
+          files.every(function (f) { return state.collapsedDiffPaths.has(f.path); });
+        if (allCollapsed) {
+          state.collapsedDiffPaths.clear();
+        } else {
+          for (let i = 0; i < files.length; i += 1) {
+            state.collapsedDiffPaths.add(files[i].path);
+          }
+        }
+        renderDiffs({ preserveScroll: false });
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-toggle-diff]');
+      if (toggleBtn) {
+        const filePath = toggleBtn.dataset.toggleDiff;
+        if (state.collapsedDiffPaths.has(filePath)) {
+          state.collapsedDiffPaths.delete(filePath);
+        } else {
+          state.collapsedDiffPaths.add(filePath);
+        }
+        renderDiffs({ preserveScroll: true });
+        return;
+      }
+
       const pill = e.target.closest('[data-diff-path]');
       if (!pill) return;
       state.selectedDiffPath = pill.dataset.diffPath;
@@ -1656,11 +2145,27 @@
       }
     });
 
-    // Escape closes context modal
+    // Escape closes context modal or slash palette; outside click closes slash palette
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !dom.contextModal.classList.contains('hidden')) {
-        closeContextModal();
+      if (e.key === 'Escape') {
+        if (!dom.contextModal.classList.contains('hidden')) {
+          closeContextModal();
+        } else if (state.slashPaletteOpen) {
+          closeSlashPalette();
+        }
       }
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!state.slashPaletteOpen) return;
+      if (
+        (dom.slashPalette && dom.slashPalette.contains(e.target)) ||
+        (dom.slashTriggerBtn && dom.slashTriggerBtn.contains(e.target)) ||
+        (dom.composerInput && dom.composerInput.contains(e.target))
+      ) {
+        return;
+      }
+      closeSlashPalette();
     });
   }
 

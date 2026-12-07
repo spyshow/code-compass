@@ -5,6 +5,8 @@ import { IdeationModule } from './ideation/index.js';
 import { IdeationStorage } from './ideation/storage.js';
 import { AgencyModule } from './agency/index.js';
 import { MultiplayerModule } from './multiplayer/index.js';
+import { discoverSlashCommands } from './multiplayer/slash-catalog.js';
+const SLASH_CATALOG_CACHE_TTL_MS = 20_000;
 export class ModuleRegistry {
     modules = new Map();
     constructor() {
@@ -20,6 +22,7 @@ export class ModuleRegistry {
         // Register Function 5: Multiplayer Coding
         const roadmapStorage = new RoadmapStorage();
         const ideationStorage = new IdeationStorage(roadmapStorage);
+        const slashCatalogCache = new Map();
         this.register(new MultiplayerModule({
             getCompassContext: async (wsPath) => {
                 const [allPrompts, roadmap, ideation] = await Promise.all([
@@ -34,6 +37,19 @@ export class ModuleRegistry {
                     description: p.description || '',
                     template: p.template
                 }));
+                const now = Date.now();
+                const cachedCatalog = slashCatalogCache.get(wsPath);
+                let slashCommands;
+                if (cachedCatalog && cachedCatalog.expiresAt > now) {
+                    slashCommands = cachedCatalog.commands;
+                }
+                else {
+                    slashCommands = discoverSlashCommands({ workspacePath: wsPath, prompts });
+                    slashCatalogCache.set(wsPath, {
+                        expiresAt: now + SLASH_CATALOG_CACHE_TTL_MS,
+                        commands: slashCommands
+                    });
+                }
                 const roadmapFeatures = (roadmap?.features || []).slice(0, 60).map((f) => ({
                     id: f.id,
                     title: f.title,
@@ -82,7 +98,8 @@ export class ModuleRegistry {
                 return {
                     prompts,
                     roadmapFeatures,
-                    ideationFindings: ideationFindings.slice(0, 80)
+                    ideationFindings: ideationFindings.slice(0, 80),
+                    slashCommands
                 };
             }
         }));

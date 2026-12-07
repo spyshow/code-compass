@@ -199,3 +199,72 @@ test('RoomService supports role changes, kicking with 4003, token rotation witho
     ctx.cleanup();
   }
 });
+
+test('RoomService deduplicates rejoining guests and removes participants cleanly on leaveRoom', async () => {
+  const ctx = createTempRoomSetup(true);
+  try {
+    // 1. Alex joins, disconnects, and rejoins as 'alex' (case-insensitive)
+    const first = ctx.room.joinRoom({ inviteToken: ctx.hostInfo.editToken, displayName: 'Alex' }, 'ip-alex-1');
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 2);
+
+    ctx.room.setParticipantConnected(first.sessionToken, false);
+    const rejoined = ctx.room.joinRoom({ inviteToken: ctx.hostInfo.editToken, displayName: 'alex' }, 'ip-alex-2');
+
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 2);
+    assert.strictEqual(rejoined.participantId, first.participantId);
+    assert.notStrictEqual(rejoined.sessionToken, first.sessionToken);
+    assert.strictEqual(ctx.room.authenticateSession(first.sessionToken), null);
+
+    // Late disconnect callback on old token must not mark rejoined Alex offline
+    ctx.room.setParticipantConnected(first.sessionToken, false);
+    assert.strictEqual(ctx.room.authenticateSession(rejoined.sessionToken)?.connected, true);
+
+    // 2. Rejoining from same non-default clientKey while still connected also deduplicates
+    const sameClientRejoin = ctx.room.joinRoom(
+      { inviteToken: ctx.hostInfo.editToken, displayName: 'Alex' },
+      'ip-alex-2'
+    );
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 2);
+    assert.strictEqual(sameClientRejoin.participantId, first.participantId);
+    assert.strictEqual(ctx.room.authenticateSession(rejoined.sessionToken), null);
+
+    // 3. Rejoining an offline participant still succeeds when room is at maxParticipants (10)
+    for (let i = 0; i < 8; i++) {
+      ctx.room.joinRoom({ inviteToken: ctx.hostInfo.viewToken, displayName: `Guest${i}` }, `ip-fill-${i}`);
+    }
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 10);
+
+    ctx.room.setParticipantConnected(sameClientRejoin.sessionToken, false);
+    const fullRoomRejoin = ctx.room.joinRoom(
+      { inviteToken: ctx.hostInfo.editToken, displayName: 'Alex' },
+      'ip-alex-3'
+    );
+    assert.strictEqual(fullRoomRejoin.participantId, first.participantId);
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 10);
+
+    // 4. leaveRoom removes participant, invalidates token, and resolves pending prompts
+    await ctx.room.handleClientEvent(fullRoomRejoin.sessionToken, {
+      type: 'prompt:submit',
+      payload: { prompt: 'Pending prompt before leaving' }
+    });
+    assert.strictEqual(ctx.room.getSnapshot().pendingPrompts.length, 1);
+
+    const left = ctx.room.leaveRoom(fullRoomRejoin.sessionToken);
+    assert.strictEqual(left, true);
+    assert.strictEqual(ctx.room.authenticateSession(fullRoomRejoin.sessionToken), null);
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 9);
+    assert.strictEqual(ctx.room.getSnapshot().pendingPrompts.length, 0);
+    assert.ok(
+      ctx.events.some(
+        (e) => e.type === 'prompt:resolved' && e.payload.status === 'rejected' && e.payload.reason === 'Participant left'
+      )
+    );
+
+    // Joining again after leaving creates a single clean entry (bringing total back to 10)
+    const afterLeave = ctx.room.joinRoom({ inviteToken: ctx.hostInfo.editToken, displayName: 'Alex' }, 'ip-alex-4');
+    assert.strictEqual(ctx.room.getSnapshot().participants.length, 10);
+    assert.notStrictEqual(afterLeave.participantId, first.participantId);
+  } finally {
+    ctx.cleanup();
+  }
+});

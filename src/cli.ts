@@ -29,7 +29,7 @@ async function main() {
       const actualPort = await server.start(port);
       const url = `http://localhost:${actualPort}`;
 
-      console.log(`\n🚀 Antigravity Tools Web Dashboard running at: ${url}`);
+      console.log(`\n🚀 Code Compass Web Dashboard running at: ${url}`);
       console.log(`Press Ctrl+C to stop.\n`);
 
       // Auto-open browser if not in headless/CI
@@ -139,10 +139,10 @@ async function main() {
           console.log(`  Config:  ${res.configPath}`);
           console.log(`  Entries: ${res.copiedEntries.join(', ')}\n`);
         } else {
-          console.log(`\n✅ Antigravity Tools installed successfully!`);
+          console.log(`\n✅ Code Compass installed successfully!`);
           console.log(`  Plugin directory: ${res.pluginTargetDir}`);
           console.log(`  Config updated:   ${res.configPath}`);
-          console.log(`\nRestart Google Antigravity, then open Plugins -> Antigravity Tools in the Auxiliary Pane.\n`);
+          console.log(`\nRestart Google Antigravity, then open Plugins -> Code Compass in the Auxiliary Pane.\n`);
         }
       } catch (err: any) {
         console.error(`\n❌ Install failed: ${err.message}\n`);
@@ -154,10 +154,10 @@ async function main() {
     case 'help':
     default: {
       console.log(`
-Antigravity Tools CLI (v1.4.0)
+Code Compass CLI (v1.4.0)
 
 Usage:
-  agy-tools ui [--port 4321] [--no-open]   Launch interactive Antigravity Tools Web Dashboard
+  agy-tools ui [--port 4321] [--no-open]   Launch interactive Code Compass Web Dashboard
   agy-tools install-plugin [--dry-run]     Install & register plugin in ~/.gemini/config
   agy-tools list [category]                List all prompts in library
   agy-tools paste <id> [--var k=v]         Render prompt and copy to system clipboard

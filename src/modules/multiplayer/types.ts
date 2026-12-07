@@ -88,6 +88,17 @@ export interface TunnelInfo {
   error?: string;
 }
 
+export type SlashCommandKind = 'skill' | 'agency' | 'workflow' | 'prompt' | 'action';
+
+export interface SlashCommandItem {
+  command: string;
+  label: string;
+  kind: SlashCommandKind;
+  description: string;
+  template?: string;
+  argHint?: string;
+}
+
 export interface CompassContextPayload {
   prompts: Array<{
     id: string;
@@ -110,6 +121,7 @@ export interface CompassContextPayload {
     severity?: string;
     description: string;
   }>;
+  slashCommands?: SlashCommandItem[];
 }
 
 export interface RoomSnapshot {

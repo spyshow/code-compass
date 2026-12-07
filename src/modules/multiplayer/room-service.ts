@@ -125,6 +125,7 @@ export class RoomService {
   private participants = new Map<string, Participant>();
   private sessionToParticipant = new Map<string, string>();
   private participantToSession = new Map<string, string>();
+  private participantClientKey = new Map<string, string>();
   private messages: RoomMessage[] = [];
   private pendingPrompts = new Map<string, PendingPrompt>();
   private agentStatus: AgentStatus = 'idle';
@@ -191,6 +192,7 @@ export class RoomService {
     this.participants.clear();
     this.sessionToParticipant.clear();
     this.participantToSession.clear();
+    this.participantClientKey.clear();
     this.pendingPrompts.clear();
     this.failedJoins.clear();
     this.socketEventTimestamps.clear();
@@ -227,6 +229,7 @@ export class RoomService {
     this.participants.clear();
     this.sessionToParticipant.clear();
     this.participantToSession.clear();
+    this.participantClientKey.clear();
     this.pendingPrompts.clear();
     this.socketEventTimestamps.clear();
     this.agentStatus = 'idle';
@@ -296,16 +299,59 @@ export class RoomService {
 
     this.failedJoins.delete(clientKey);
 
-    if (this.participants.size >= this.settings.maxParticipants) {
-      throw new RoomError(403, 'ROOM_FULL', `Room is full (max ${this.settings.maxParticipants} participants).`);
-    }
-
     const displayName = (input.displayName || '').trim().slice(0, 40);
     if (!displayName) {
       throw new RoomError(400, 'INVALID_NAME', 'Display name is required.');
     }
 
+    const normalizedName = displayName.toLowerCase();
+    let existing: Participant | undefined;
+    for (const candidate of this.participants.values()) {
+      if (candidate.role === 'host') continue;
+      if (candidate.displayName.trim().toLowerCase() !== normalizedName) continue;
+      if (!candidate.connected || (clientKey !== 'default' && this.participantClientKey.get(candidate.id) === clientKey)) {
+        existing = candidate;
+        break;
+      }
+    }
+
     const nowIso = new Date().toISOString();
+
+    if (existing) {
+      const oldToken = this.participantToSession.get(existing.id);
+      if (oldToken) {
+        this.sessionToParticipant.delete(oldToken);
+        this.socketEventTimestamps.delete(oldToken);
+      }
+
+      const sessionToken = crypto.randomBytes(24).toString('hex');
+      this.sessionToParticipant.set(sessionToken, existing.id);
+      this.participantToSession.set(existing.id, sessionToken);
+      this.participantClientKey.set(existing.id, clientKey);
+
+      existing.displayName = displayName;
+      existing.role = assignedRole;
+      existing.connected = true;
+      existing.lastSeenAt = nowIso;
+      existing.typing = false;
+
+      this.broadcastPresence();
+      this.appendSystemMessage(`${displayName} rejoined (${assignedRole === 'editor' ? 'Can edit' : 'Can view'}).`);
+
+      return {
+        sessionToken,
+        roomId: this.roomId,
+        participantId: existing.id,
+        role: assignedRole,
+        participant: { ...existing },
+        snapshot: this.getSnapshot()
+      };
+    }
+
+    if (this.participants.size >= this.settings.maxParticipants) {
+      throw new RoomError(403, 'ROOM_FULL', `Room is full (max ${this.settings.maxParticipants} participants).`);
+    }
+
     const id = 'p-' + crypto.randomBytes(6).toString('hex');
     const sessionToken = crypto.randomBytes(24).toString('hex');
     const participant: Participant = {
@@ -321,6 +367,7 @@ export class RoomService {
     this.participants.set(id, participant);
     this.sessionToParticipant.set(sessionToken, id);
     this.participantToSession.set(id, sessionToken);
+    this.participantClientKey.set(id, clientKey);
 
     this.broadcastPresence();
     this.appendSystemMessage(`${displayName} joined (${assignedRole === 'editor' ? 'Can edit' : 'Can view'}).`);
@@ -598,17 +645,10 @@ export class RoomService {
       this.socketEventTimestamps.delete(token);
     }
     this.participantToSession.delete(participantId);
+    this.participantClientKey.delete(participantId);
     this.participants.delete(participantId);
 
-    for (const [pid, pending] of this.pendingPrompts.entries()) {
-      if (pending.authorId === participantId) {
-        this.pendingPrompts.delete(pid);
-        this.emit({
-          type: 'prompt:resolved',
-          payload: { promptId: pid, status: 'rejected', reason: 'Participant removed' }
-        });
-      }
-    }
+    this.clearPendingPromptsForParticipant(participantId, 'Participant removed');
 
     for (const listener of this.kickListeners) {
       listener({ participantId, sessionToken: token, code: 4003, reason });
@@ -616,6 +656,43 @@ export class RoomService {
 
     this.broadcastPresence();
     this.appendSystemMessage(`${participant.displayName} was removed from the session.`);
+  }
+
+  public leaveRoom(sessionToken: string): boolean {
+    if (!this.active || !sessionToken) {
+      return false;
+    }
+    const participantId = this.sessionToParticipant.get(sessionToken);
+    if (!participantId) {
+      return false;
+    }
+    const participant = this.participants.get(participantId);
+    if (!participant || participant.role === 'host') {
+      return false;
+    }
+
+    this.sessionToParticipant.delete(sessionToken);
+    this.socketEventTimestamps.delete(sessionToken);
+    this.participantToSession.delete(participantId);
+    this.participantClientKey.delete(participantId);
+    this.participants.delete(participantId);
+
+    this.clearPendingPromptsForParticipant(participantId, 'Participant left');
+    this.broadcastPresence();
+    this.appendSystemMessage(`${participant.displayName} left the session.`);
+    return true;
+  }
+
+  private clearPendingPromptsForParticipant(participantId: string, reason: string): void {
+    for (const [pid, pending] of this.pendingPrompts.entries()) {
+      if (pending.authorId === participantId) {
+        this.pendingPrompts.delete(pid);
+        this.emit({
+          type: 'prompt:resolved',
+          payload: { promptId: pid, status: 'rejected', reason }
+        });
+      }
+    }
   }
 
   public rotateInviteTokens(): { editToken: string; viewToken: string } {
